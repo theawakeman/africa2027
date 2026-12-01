@@ -27,12 +27,14 @@ USD_EUR_FUENTE = (f"BCE, {AUTO['ecb_fecha']}" if AUTO else "implícito en Global
 XOF_EUR = 1 / 655.957
 
 VEHICULOS = [
+    # mas8: el vehículo tiene más de 8 años (cambia lo que cobra Senegal sin carnet). INEOS nuevo,
+    # Delica de más de 8 años, según el propietario (01-12-2026); editable en el presupuesto.
     # CPD (RACE, carnet de 25 hojas): importes facilitados por el propietario el
     # 26-09-2026. Los costes bancarios del aval aún no se conocen (0 = sin dato).
     {"id": "v1", "nombre": "INEOS Grenadier", "detalle": "2 personas + perro", "personas": 2, "perros": 1, "l100": 15.0,
-     "cpd_libro": 383.35, "cpd_aval": 13700, "cpd_banco": 0},
+     "cpd_libro": 383.35, "cpd_aval": 13700, "cpd_banco": 0, "mas8": False},
     {"id": "v2", "nombre": "Delica", "detalle": "1 persona", "personas": 1, "perros": 0, "l100": 12.0,
-     "cpd_libro": 383.35, "cpd_aval": 2900, "cpd_banco": 0},
+     "cpd_libro": 383.35, "cpd_aval": 2900, "cpd_banco": 0, "mas8": True},
 ]
 
 # Los km ya son por carretera (OSRM): el factor queda en 1 y solo sirve para
@@ -156,6 +158,8 @@ SIN_VISADO = ["marruecos", "sahara-occidental", "senegal", "gambia", "angola", "
 # ---------------------------------------------------------------- vehículo
 # El CPD va por vehículo en VEHICULOS (cpd_libro, cpd_aval, cpd_banco).
 
+# OBSOLETO desde el 01-12-2026: el presupuesto usa data_importacion.py (con y sin CPD,
+# por vehículo). Se conserva solo como referencia histórica.
 # Tasas de importación temporal en frontera, por vehículo y por ENTRADA, a
 # partir de data_cpd. La página multiplica por las entradas de la ruta elegida.
 # Donde no hay dato vale 0 y lo dice. slug: (€ por entrada, texto)

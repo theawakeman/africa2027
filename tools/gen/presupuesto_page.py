@@ -5,6 +5,7 @@ vehículo (funciona sin conexión).
 Se marcan los países y la página rehace sola el orden, los países de tránsito
 obligatorio, los km por vehículo, los días, la fecha de regreso y el dinero.
 """
+import data_importacion as IMP
 import json
 import math
 
@@ -84,6 +85,7 @@ def datos(FULL, C):
             "vis": ("sin" if s in P.SIN_VISADO else ({"eur": vis[0], "txt": vis[1], "url": vis[2],
                                                     **({"aviso": aviso_fuente(vis[2])} if aviso_fuente(vis[2]) else {})} if vis else None)),
             "tasa": ({"eur": tasa[0], "txt": tasa[1]} if tasa else None),
+            "im": IMP.para(s),
             "r": REGION.get("angola" if s == "cabinda" else s, ""),
             "ex": s in RT.EXCLUIDOS, "cf": s in RT.CONFLICTO, "nivel": nivel,
             "solo_paso": s == "cabinda",
@@ -167,6 +169,13 @@ CSS = """
 .bud-chip small{font-size:10.5px;color:var(--ink-soft)}
 .bud-viajes{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:12px 14px;margin:6px 0 16px;font-family:"Archivo",sans-serif}
 .bv-row{display:grid;grid-template-columns:110px minmax(0,1fr) auto auto;gap:8px;align-items:center;margin:4px 0}
+.bud-seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin:4px 0 10px}
+.bud-seg button{font:inherit;font-weight:700;font-size:14px;padding:7px 18px;border:0;background:var(--surface);color:var(--ink-soft);cursor:pointer}
+.bud-seg button+button{border-left:1px solid var(--line)}.bud-seg button.on{background:#9C4221;color:#fff}
+.bud-cpd-veh{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px}.bud-cpd-veh label{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+.bud-cpd-av{font-size:13px;margin:4px 0;padding:6px 10px;border-radius:7px;background:rgba(224,138,30,.13);border-left:3px solid #E08A1E}
+.bud-cpd-av.no{background:rgba(180,58,58,.14);border-left-color:#B43A3A}
+.bud-fiab{font-size:11px;font-weight:700;margin-left:4px}
 .bv-act{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:8px 10px;border-radius:8px;background:var(--surface2);border-left:4px solid #1E7A8A;margin-bottom:8px}
 .bv-act .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-soft)}.bv-act b{font-size:15px}.bv-act small{flex:1 1 100%;font-size:12.5px;color:var(--ink-soft)}
 .bv-act.borrador{border-left-color:#B43A3A}
@@ -313,9 +322,10 @@ def render_presupuesto(FULL, C, navbar, VERSION):
 </section>
 <section id="vehiculo"><h2>Vehículo (por cada uno)</h2>
 {callout("", "CPD (carnet de 25 hojas, RACE)", "<strong>INEOS Grenadier:</strong> carnet 383,35 € y aval de 13.700 €. <strong>Delica:</strong> carnet 383,35 € y aval de 2.900 €. Los carnets entran en el cálculo; los costes bancarios del aval todavía no se conocen y valen 0 hasta que se sepan (se editan en «Vehículos»). Los avales, 16.600 € entre los dos, quedan inmovilizados y no cuentan como gasto.", raw=True)}
-<h3>Tasas de importación temporal en frontera</h3>
-<p>Por vehículo y por entrada, con las entradas de la ruta elegida. Total por vehículo: <strong id="bud-tasas-tot"></strong>. Donde no hay dato, la fila vale 0 y lo dice.</p>
-<div class="tblwrap"><table><thead><tr><th>País</th><th class="n">€ por entrada</th><th class="n">Entradas</th><th class="n">€ por vehículo</th></tr></thead><tbody id="bud-tasas"></tbody></table></div>
+<h3 id="importacion">Importación temporal del vehículo: con o sin CPD</h3>
+<p>Cada país cobra algo por dejar entrar el vehículo. Una parte se paga siempre (tasas de carretera, carbon tax, peajes de frontera) y otra depende de llevar <strong>carnet de passages (CPD)</strong>: con carnet se sella casi siempre gratis; sin él hay que sacar passavant, laissez-passer o TIP en cada frontera. Importes por vehículo y por entrada, con las entradas de la ruta elegida; el seguro local va aparte, en «Seguros». Tasas de frontera: <strong id="bud-tasas-tot"></strong>.</p>
+<div id="bud-cpd"></div>
+<div class="tblwrap"><table><thead><tr><th>País</th><th class="n" title="Se paga igual con o sin carnet">Siempre</th><th class="n" title="Lo que se paga además entrando con carnet">Con CPD</th><th class="n" title="Lo que se paga además entrando sin carnet">Sin CPD</th><th class="n">Entradas</th>{th_v}</tr></thead><tbody id="bud-tasas"></tbody></table></div>
 </section>
 <section id="ferry"><h2>Ferris</h2>
 <p>El de ida y el de vuelta los elige la ruta (primer y último país); se pueden cambiar arriba, en el itinerario. Precio de cada vehículo por trayecto = coche con conductor + un pasaje por cada persona más. Las casillas se pueden corregir con el presupuesto real de la naviera.</p>

@@ -176,17 +176,21 @@
     const sinV = res.orden.filter(s => PA[s].vis === 'sin' && !PA[s].solo_paso).map(s => PA[s].n);
     vr[vt + 1] = [{v: 'Sin visado: ' + (sinV.join(', ') || '—'), s: 12}];
     // ---------- Tasas de frontera ----------
+    // Por vehículo y por entrada: cada vehículo tiene su columna (Senegal cobra distinto según la antigüedad
+    // cuando se entra sin carnet). res.conCPD dice si el viaje se calcula con carnet de passages o sin él.
+    const conCPD = res.conCPD !== false;
     const tr = [];
-    tr[0] = [{v: 'Tasas de importación temporal en frontera (por vehículo)', s: 7}];
-    tr[1] = [{v: 'Importe por entrada × entradas de la ruta elegida. Donde no hay dato publicado el importe es 0: rellenarlo cuando se conozca.', s: 12}];
-    tr[3] = ['País', '€ por entrada', 'Entradas', '€ por vehículo', 'Nota'].map(H);
+    tr[0] = [{v: 'Importación temporal del vehículo: tasas de frontera ' + (conCPD ? 'CON carnet de passages (CPD)' : 'SIN carnet de passages (CPD)'), s: 7}];
+    tr[1] = [{v: 'Importe por vehículo y por entrada × entradas de la ruta elegida. Incluye lo que se paga siempre (tasas de carretera, peajes de frontera) y lo que cambia con o sin carnet. Donde no hay dato publicado el importe es 0: rellenarlo cuando se conozca.', s: 12}];
+    tr[3] = ['País', '€/entrada ' + D.vehiculos[0].nombre, '€/entrada ' + D.vehiculos[1].nombre, 'Entradas', '€ ' + D.vehiculos[0].nombre, '€ ' + D.vehiculos[1].nombre, 'Nota'].map(H);
     const t0 = 5, TO = res.tasOut;
     TO.forEach((v, k) => {
-      const n = t0 + k;
-      tr[n - 1] = [PA[v.s].n, {v: v.eur, s: 9}, {v: v.n, s: 10}, {f: `B${n}*C${n}`, s: 2}, {v: v.txt, s: 12}];
+      const n = t0 + k, e = v.eurV || [v.eur, v.eur];
+      tr[n - 1] = [PA[v.s].n, {v: e[0], s: 9}, {v: e[1], s: 9}, {v: v.n, s: 10}, {f: `B${n}*D${n}`, s: 2}, {f: `C${n}*D${n}`, s: 2}, {v: v.txt, s: 12}];
     });
     const t1 = t0 + Math.max(TO.length, 1) - 1, tt = t1 + 2;
-    tr[tt - 1] = [{v: 'TOTAL', s: 1}, null, null, {f: `SUM(D${t0}:D${t1})`, s: 3}];
+    tr[tt - 1] = [{v: 'TOTAL', s: 1}, null, null, null, {f: `SUM(E${t0}:E${t1})`, s: 3}, {f: `SUM(F${t0}:F${t1})`, s: 3}];
+    const tasaCol = i => `'Tasas frontera'!${i ? 'F' : 'E'}${tt}`;
     // ---------- Resumen ----------
     const R = [];
     R[0] = [{v: 'Resumen del presupuesto', s: 7}];
@@ -196,7 +200,9 @@
     const lines = [
       ['Combustible', i => `Ruta!${i ? 'O' : 'M'}${gt}`],
       ['Visados', i => `Visados!D${vt}*${ref.personas(i)}`],
-      ['Vehículo: CPD, tasas, seguros, mantenimiento', i => `${ref.cpd_libro(i)}+${ref.cpd_banco(i)}+'Tasas frontera'!D${tt}+${p('seguros')}+${p('mantenimiento')}`],
+      [conCPD ? 'Importación temporal del vehículo: carnet de passages y tasas de frontera' : 'Importación temporal del vehículo: tasas de frontera (sin CPD)',
+        i => conCPD ? `${ref.cpd_libro(i)}+${ref.cpd_banco(i)}+${tasaCol(i)}` : tasaCol(i)],
+      ['Vehículo: seguros y mantenimiento', i => `${p('seguros')}+${p('mantenimiento')}`],
       ['Ferris (ida y vuelta)', i => `${ref.ferry_ida(i)}+${ref.ferry_vuelta(i)}`],
       ['Comida, noches y actividades', i => `${p('comida')}*${ref.personas(i)}*${p('dias')}+${p('noche')}*${p('dias')}+${p('parques')}*${ref.personas(i)}`],
       ['Perro (comida, trámites y ferry)', i => `${ref.perros(i)}*(${p('perro_comida')}*${p('dias')}+${p('perro_tramites')}+${res.trayectosPerro || 2}*${p('perro_ferry')})`],
@@ -215,7 +221,7 @@
     R[rt + 2] = ['Por día', {f: `B${rt}/${p('dias')}`, s: 2}, {f: `C${rt}/${p('dias')}`, s: 2}, {f: `D${rt}/${p('dias')}`, s: 2}];
     R[rt + 3] = ['Kilómetros por vehículo', {f: `Ruta!F${gt}`, s: 4}];
     R[rt + 4] = ['Litros de gasóleo', {f: `Ruta!L${gt}`, s: 4}, {f: `Ruta!N${gt}`, s: 4}, {f: `B${rt + 5}+C${rt + 5}`, s: 13}];
-    R[rt + 5] = ['Aval CPD inmovilizado (no suma al total; se recupera)', {f: ref.cpd_aval(0), s: 2}, {f: ref.cpd_aval(1), s: 2}, {f: `B${rt + 6}+C${rt + 6}`, s: 2}];
+    R[rt + 5] = [conCPD ? 'Aval CPD inmovilizado (no suma al total; se recupera)' : 'Aval CPD (viaje sin carnet: no hay aval)', {f: conCPD ? ref.cpd_aval(0) : '0', s: 2}, {f: conCPD ? ref.cpd_aval(1) : '0', s: 2}, {f: `B${rt + 6}+C${rt + 6}`, s: 2}];
     R[rt + 6] = ['Dinero comprometido al salir (total + avales)', {f: `B${rt}+B${rt + 6}`, s: 3}, {f: `C${rt}+C${rt + 6}`, s: 3}, {f: `D${rt}+D${rt + 6}`, s: 3}];
     R[rt + 7] = ['Días de viaje', {f: p('dias'), s: 13}, {v: 'Salida ' + res.salida + ' · regreso con los valores de la web: ' + res.regreso, s: 12}];
     const sheets = [
@@ -223,7 +229,7 @@
       ['Parámetros', sheetXml(pr, [44, 18, 18, 70])],
       ['Ruta', sheetXml(cr, [5, 22, 10, 50, 10, 11, 10, 10, 10, 8, 9, 12, 12, 12, 12])],
       ['Visados', sheetXml(vr, [24, 13, 13, 12, 14, 70, 50])],
-      ['Tasas frontera', sheetXml(tr, [24, 13, 10, 14, 80])],
+      ['Tasas frontera', sheetXml(tr, [24, 16, 16, 10, 14, 14, 90])],
     ];
     const files = [
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'

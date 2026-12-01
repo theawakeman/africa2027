@@ -45,6 +45,7 @@ def config(FULL):
 
 
 def presupuesto(D, nombres):
+    import data_importacion as IMP
     """Precios del Planificador clásico (mismos valores y mismas claves de ajuste)."""
     bud = {"fecha": D["fecha"], "factor": D["factor"], "desvios": D["desvios"], "vehiculos": D["vehiculos"],
            "params": D["params"], "perro_ferry": D["perro_ferry"], "gas_sin_dato": P.GASOIL_SIN_DATO,
@@ -59,6 +60,7 @@ def presupuesto(D, nombres):
             "vis_url": v[2] if v and s not in P.SIN_VISADO else "",
             **({"vis_aviso": aviso} if aviso and s not in P.SIN_VISADO else {}),
             "tasa": t[0] if t else 0, "tasa_txt": t[1] if t else "",
+            "im": IMP.para(s),
         }
     return bud
 
@@ -105,6 +107,15 @@ CSS = """
 .pp-lapiz{opacity:.5;font-size:12px;margin-left:5px;font-weight:400}.pp-ren:hover .pp-lapiz,.pp-ren:focus-visible .pp-lapiz{opacity:1}
 .pp-lapiz-b{border:0;background:none;cursor:pointer;color:var(--ink-soft);padding:0 3px;font-size:13px;flex:none}.pp-lapiz-b:hover{color:var(--teal)}
 .pp-ren-in{width:100%;min-width:0;font:inherit;font-size:13.5px;font-weight:600;padding:2px 5px;border:1px solid var(--teal);border-radius:5px;background:var(--surface);color:var(--ink)}
+.pp-seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin:4px 0 10px}
+.pp-seg button{font:inherit;font-weight:700;font-size:14px;padding:7px 18px;border:0;background:var(--surface);color:var(--ink-soft);cursor:pointer}
+.pp-seg button+button{border-left:1px solid var(--line)}.pp-seg button.on{background:#9C4221;color:#fff}
+.pp-cpd-cmp{margin:4px 0 8px}.pp-cpd-veh{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;margin:4px 0 8px;color:var(--ink-soft)}
+.pp-cpd-veh label{display:inline-flex;gap:5px;align-items:center;color:var(--ink);cursor:pointer}
+.pp-cpd-av{font-size:13px;margin:4px 0;padding:6px 10px;border-radius:7px;background:rgba(224,138,30,.13);border-left:3px solid #E08A1E}
+.pp-cpd-av.no{background:rgba(180,58,58,.14);border-left-color:#B43A3A}
+.pp-fiab{font-size:11px;font-weight:700;letter-spacing:.02em;margin-left:4px}
+.pp-imp-t tr.pp-imp-no td{background:rgba(180,58,58,.12)}
 .pp-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
 .pp-row label{font-size:12.5px;color:var(--ink-soft);display:flex;gap:6px;align-items:center}
 .pp-row select,.pp-row input{font:inherit;font-size:13px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
@@ -273,6 +284,7 @@ CRITERIO = [
     "Carretera: OSRM (OpenStreetMap), pedida al calcular y guardada en el navegador. Sin respuesta, línea recta × 1,25 (discontinua). Si el servidor da un rodeo de más del doble, se descarta y se avisa. Pistas que OpenStreetMap no enlaza (Hassi 75 – Zuérat) van dibujadas a mano con km aproximados.",
     "Km por país: la carretera se trocea y cada tramo cuenta en el país donde cae. Un roce de menos de 25 km sin paradas con otro país no cuenta como estancia.",
     "Días = km ÷ km de conducción al día + días de cada punto (los de su ficha, editables) + ferris y carretera en Europa, más el margen. Las fechas por país salen de ese mismo reloj. Los días al volante de cualquier tramo se pueden escribir a mano en la lista (por ejemplo, un día de tirón): entonces mandan sobre el cálculo por km.",
+    "Importación temporal del vehículo: cada país cobra por vehículo y por entrada una parte fija (tasas de carretera, carbon tax, peajes de frontera) y otra que depende de llevar carnet de passages. Con CPD cuenta el carnet (y el aval queda inmovilizado); sin CPD, el passavant, laissez-passer o TIP de cada frontera. Datos de data_importacion.py (diciembre de 2026), con fuente y fiabilidad por país; donde no hay importe cuenta 0 y se avisa.",
     "Solo cuenta lo planificado: si la vuelta no tiene puntos, el viaje acaba en el último punto de la ida y no se suman km, días ni ferry de regreso. «Vuelta automática» la calcula directa hasta el ferry de salida como tramo de paso: «la más rápida» es la carretera que da el servidor de rutas y «la de menos km», la más corta entre esa y sus alternativas (a menudo coinciden). «Proponer una vuelta turística» mete en la vuelta puntos imprescindibles o de prioridad alta o media cerca de ese camino (uno cada ~200 km como mucho, el más destacado de cada trozo), para revisarlos a mano.",
     "Ferris: el de ida es el recomendado para el país del primer punto (Marruecos: GNV Barcelona–Tánger Med; Argelia: Valencia–Mostaganem; Túnez: Génova–Túnez); si no tiene ferry, el del país con ferry más cercano. Igual con la vuelta y el último punto. Se pueden elegir a mano en el panel.",
     "Zonas desaconsejadas: avisos del FCDO británico (rojo = todo viaje desaconsejado; naranja = solo esenciales) y los campamentos saharauis de Tinduf que desaconseja el MAEC, con límites aproximados donde el aviso habla de comarcas o líneas entre pueblos. En azul, zonas donde hace falta guía, agencia o autorización: el Gran Sur argelino (agencia autorizada; guía obligatorio en el Tassili, el Tadrart y el Hoggar) y en Túnez el Sáhara militar (autorización previa), el desierto al sur de Douz (guía) y la Mesa de Yugurta. Revisar siempre el MAEC antes de cada frontera.",
@@ -393,16 +405,21 @@ def render(FULL, navbar, VERSION):
   <div class="pp-bars" id="pp-bud-barras"></div>
   <div class="pp-tw"><table class="pp-bt"><thead id="pp-bud-res-h"></thead><tbody id="pp-bud-res"></tbody></table></div>
   <div class="pp-acc"><button type="button" class="pp-b big ida" id="pp-xlsx" title="Descarga una hoja de cálculo con el viaje y el presupuesto, con fórmulas: si cambias un dato en Excel, Numbers o Google Sheets, se recalcula todo">Descargar la hoja de cálculo (.xlsx, con fórmulas)</button><button type="button" class="pp-b big" id="pp-csv" title="Descarga solo la tabla resumen del presupuesto, en CSV (sin fórmulas)">Solo el resumen (CSV)</button><button type="button" class="pp-b big x" id="pp-reset" title="Deshace todos tus cambios en precios, vehículos y gastos (aquí y en el Planificador clásico). Los puntos del viaje no cambian.">Volver a todos los valores iniciales</button></div>
-  <p class="pp-ayuda">La hoja lleva el viaje y los valores que tengas ahora: Resumen, Parámetros, Ruta (una fila por estancia en cada país), Visados y Tasas frontera. Las casillas amarillas son datos y el resto fórmulas: al cambiar un dato en Excel, Numbers o Google Sheets se recalcula todo.</p>
+  <p class="pp-ayuda">La hoja lleva el viaje y los valores que tengas ahora, con o sin CPD según lo elegido: Resumen, Parámetros, Ruta (una fila por estancia en cada país), Visados y Tasas frontera (por vehículo). Las casillas amarillas son datos y el resto fórmulas: al cambiar un dato en Excel, Numbers o Google Sheets se recalcula todo.</p>
   {callout("warn", "Qué es dato y qué es estimación",
     "Combustible, visados, CPD, tasas de frontera y ferris salen de fuentes citadas. Los km son por carretera (OSRM, OpenStreetMap) entre los puntos del viaje; sin respuesta del servidor, línea recta × 1,25. "
     "Comida, noches, parques, seguros, mantenimiento, trámites del perro, imprevistos, los <strong>km de conducción al día</strong> y los días de cada punto son <strong>estimaciones</strong>: hay que ajustarlas.", raw=True)}
 
-  <h3 class="pp-bud-h" id="combustible">Combustible, visados y tasas por país</h3>
-  <p class="pp-ayuda">Km de cada país (todas las veces que se pasa) × factor × (1 + desvíos); son los mismos para los dos vehículos. Visados: uno por persona y por estancia; si sacáis uno de entradas múltiples, escribe 1 en «Visados». Tasas de importación temporal: por vehículo y por estancia. Las casillas se pueden corregir (en ámbar las cambiadas).</p>
-  <div class="pp-tw"><table class="pp-bt pp-paises-t"><thead><tr><th>País</th><th class="n">Km</th><th class="n">Días</th><th class="n">€/litro</th><th class="n">Combustible</th><th class="n">€ visado</th><th class="n">Visados</th><th class="n">Visados / persona</th><th class="n">Tasa / estancia</th><th class="n">Tasas / vehículo</th></tr></thead>
+  <h3 class="pp-bud-h" id="combustible">Combustible y visados por país</h3>
+  <p class="pp-ayuda">Km de cada país (todas las veces que se pasa) × factor × (1 + desvíos); son los mismos para los dos vehículos. Visados: uno por persona y por estancia; si sacáis uno de entradas múltiples, escribe 1 en «Visados». Las tasas de frontera van en «Importación temporal del vehículo», más abajo. Las casillas se pueden corregir (en ámbar las cambiadas).</p>
+  <div class="pp-tw"><table class="pp-bt pp-paises-t"><thead><tr><th>País</th><th class="n">Km</th><th class="n">Días</th><th class="n">€/litro</th><th class="n">Combustible</th><th class="n">€ visado</th><th class="n">Visados</th><th class="n">Visados / persona</th></tr></thead>
   <tbody id="pp-bud-paises"></tbody><tfoot id="pp-bud-paises-f"></tfoot></table></div>
   <p class="pp-ayuda" id="pp-bud-gasnota"></p>
+
+  <h3 class="pp-bud-h" id="importacion">Importación temporal del vehículo: con o sin CPD</h3>
+  <p class="pp-ayuda">Cada país cobra algo por dejar entrar el vehículo. Una parte se paga siempre (tasas de carretera, carbon tax, peajes de frontera) y otra depende de llevar <strong>carnet de passages (CPD)</strong>: con carnet se sella casi siempre gratis; sin él hay que sacar passavant, laissez-passer o TIP en cada frontera. Importes por vehículo y por entrada; el seguro local va aparte, en «Seguros». Elige con o sin CPD y el resumen cambia; las casillas se pueden corregir.</p>
+  <div class="pp-cpd" id="pp-bud-cpd"></div>
+  <div class="pp-tw"><table class="pp-bt pp-imp-t"><thead id="pp-bud-imp-h"></thead><tbody id="pp-bud-imp"></tbody><tfoot id="pp-bud-imp-f"></tfoot></table></div>
 
   <h3 class="pp-bud-h" id="ferris">Ferris</h3>
   <p class="pp-ayuda">El de ida y el de vuelta se eligen en el panel (automáticos según el primer y el último punto). Precio por vehículo y trayecto = coche con conductor + un pasaje por cada persona más; corrígelo con el presupuesto real de la naviera.</p>
@@ -421,7 +438,7 @@ def render(FULL, navbar, VERSION):
 
   <h3 class="pp-bud-h" id="vehiculos">Vehículos y cálculo de km</h3>
   <div class="pp-cards pp-veh" id="pp-bud-veh"></div>
-  {callout("", "CPD (carnet de 25 hojas, RACE)", "El carnet entra en el presupuesto; los costes bancarios del aval valen 0 hasta que se sepan. Los avales quedan inmovilizados y no cuentan como gasto: se recuperan al devolver los carnets con todos los sellos.", raw=True)}
+  {callout("", "CPD (carnet de 25 hojas, RACE)", "Con CPD, el carnet entra en la partida «Importación temporal del vehículo»; los costes bancarios del aval valen 0 hasta que se sepan. Los avales quedan inmovilizados y no cuentan como gasto: se recuperan al devolver los carnets con todos los sellos. Sin CPD no hay carnet ni aval.", raw=True)}
   <p class="pp-ayuda" id="pp-bud-pie" style="margin-top:8px"></p>
 </section>
 <section id="criterio" class="pp-bud">

@@ -569,14 +569,18 @@ function calcular0(){
 // guardan en 'a27-presupuesto-v1' y se aplican también aquí.
 const BUD = CFG.bud, AJ_KEY = 'a27-presupuesto-v1';
 const eur = v => { const r = Math.round(v); return (r < 0 ? '−' : '') + grp(Math.abs(r)) + ' €'; };
-const CATS = [['comb', 'Combustible', '#1E7A8A'], ['vis', 'Visados', '#2B6CB0'], ['veh', 'Vehículo: CPD, tasas, seguros, mantenimiento', '#C47F17'],
+const CATS = [['comb', 'Combustible', '#1E7A8A'], ['vis', 'Visados', '#2B6CB0'], ['impv', 'Importación temporal del vehículo (CPD y tasas de frontera)', '#9C4221'], ['veh', 'Vehículo: seguros y mantenimiento', '#C47F17'],
   ['ferry', 'Ferris', '#673AB7'], ['vida', 'Comida, noches y actividades', '#2E7D32'], ['perro', 'Perro', '#8B5A2B'], ['otros', 'Comunicaciones', '#5F6B72'], ['imp', 'Imprevistos', '#B43A3A']];
 function ajustes(){ try { return JSON.parse(localStorage.getItem(AJ_KEY) || '{}') || {}; } catch(e) { return {}; } }
 function presupuesto(R){
   const A = ajustes(), V = (k, d) => { const x = parseFloat(k in A ? A[k] : d); return isFinite(x) ? x : 0; };
   const factor = V('factor', BUD.factor), desv = V('desvios', BUD.desvios) / 100;
+  // Con o sin carnet de passages (CPD): cambia lo que se paga en cada frontera, el carnet y el aval
+  const conCPD = !(V('cpd.sin', 0) > 0);
   const veh = BUD.vehiculos.map(v => ({...v, l100: V(v.id + '.l100', v.l100), personas: V(v.id + '.personas', v.personas), perros: V(v.id + '.perros', v.perros),
-    cpd: V(v.id + '.cpd_libro', v.cpd_libro) + V(v.id + '.cpd_banco', v.cpd_banco), aval: V(v.id + '.cpd_aval', v.cpd_aval)}));
+    cpdCoste: V(v.id + '.cpd_libro', v.cpd_libro) + V(v.id + '.cpd_banco', v.cpd_banco), avalCPD: V(v.id + '.cpd_aval', v.cpd_aval),
+    mas8: V(v.id + '.mas8', v.mas8 ? 1 : 0) > 0}));
+  veh.forEach(v => { v.cpd = conCPD ? v.cpdCoste : 0; v.aval = conCPD ? v.avalCPD : 0; });
   const P = {}; BUD.params.forEach(p => { P[p.id] = V('p.' + p.id, p.val); });
   const nPers = veh.reduce((t, v) => t + v.personas, 0), dias = R.dias, meses = dias / 30.4;
   const pb = s => BUD.paises[s] || {};
@@ -602,9 +606,22 @@ function presupuesto(R){
     f.sinVisado = b.vis === 0 && /sin visado/i.test(b.vis_txt || '');
     // Visados por persona: uno por estancia, salvo que se escriba otra cifra (p. ej. 1 si es de entradas múltiples)
     f.visN = ('vis.n.' + f.s) in A && A['vis.n.' + f.s] !== '' ? V('vis.n.' + f.s, f.entradas) : f.entradas;
-    f.tasaD = b.tasa || 0; f.tasa = V('tasa.' + f.s, f.tasaD); f.tasaTxt = b.tasa_txt || '';
-    visPP += f.vis * f.visN; tasas += f.tasa * f.entradas;
+    // Importación temporal (por vehículo y entrada): lo fijo + lo que cambia con o sin carnet (todo editable)
+    const im = b.im || {fija: 0, con: 0, sin: null, ok: 'si', fiab: '', fuentes: []};
+    f.im = im;
+    f.imFija = V('imp.fija.' + f.s, im.fija || 0); f.imCon = V('imp.con.' + f.s, im.con || 0);
+    f.imSinDato = im.sin != null || ('imp.sin.' + f.s) in A; f.imSin = V('imp.sin.' + f.s, im.sin || 0);
+    f.imSinV = im.sinv != null ? V('imp.sinv.' + f.s, im.sinv) : null;
+    f.porEntrada = (v, con) => f.imFija + (con ? f.imCon : (v.mas8 && f.imSinV != null ? f.imSinV : f.imSin));
+    visPP += f.vis * f.visN;
   });
+  const paisesF = filas.filter(f => f.s);
+  // Tasas de frontera de un vehículo con o sin carnet, y total del viaje en cada caso (para comparar)
+  const tasasDe = (v, con) => paisesF.reduce((t, f) => t + f.porEntrada(v, con) * f.entradas, 0);
+  tasas = veh.reduce((t, v) => t + tasasDe(v, conCPD), 0);
+  const impTotal = con => veh.reduce((t, v) => t + (con ? v.cpdCoste : 0) + tasasDe(v, con), 0);
+  const comparaCPD = {con: impTotal(true), sin: impTotal(false), aval: veh.reduce((t, v) => t + v.avalCPD, 0),
+    noViable: paisesF.filter(f => f.im.ok === 'no'), dudoso: paisesF.filter(f => f.im.ok === 'dudoso'), sinDato: paisesF.filter(f => !f.imSinDato)};
   const ferryDef = (f, dir, v) => Math.round(((dir === 'ida' ? f.coche_ida : f.coche_vuelta) + Math.max(0, v.personas - 1) * f.pax) * 100) / 100;
   const precioFerry = (f, dir, v) => V('fer.' + f.id + '.' + dir + '.' + v.id, ferryDef(f, dir, v));
   const Rr = {};
@@ -612,12 +629,13 @@ function presupuesto(R){
     const r = Rr[v.id] = {litros: 0, comb: 0};
     filas.forEach(f => { const l = f.km * v.l100 / 100; r.litros += l; r.comb += l * f.precio; });
     r.vis = visPP * v.personas;
-    r.veh = v.cpd + tasas + P.seguros + P.mantenimiento;
+    r.impv = v.cpd + tasasDe(v, conCPD);
+    r.veh = P.seguros + P.mantenimiento;
     r.ferry = precioFerry(R.FI.f, 'ida', v) + (R.conVuelta ? precioFerry(R.FV.f, 'vuelta', v) : 0);
     r.vida = P.comida * v.personas * dias + P.noche * dias + P.parques * v.personas;
     r.perro = v.perros ? (P.perro_comida * dias * v.perros + P.perro_tramites * v.perros + (R.conVuelta ? 2 : 1) * BUD.perro_ferry * v.perros) : 0;
     r.otros = P.comunicaciones * meses;
-    const base = r.comb + r.vis + r.veh + r.ferry + r.vida + r.perro + r.otros;
+    const base = r.comb + r.vis + r.impv + r.veh + r.ferry + r.vida + r.perro + r.otros;
     r.imp = base * P.imprevistos / 100; r.total = base + r.imp;
   });
   const total = veh.reduce((t, v) => t + Rr[v.id].total, 0), aval = veh.reduce((t, v) => t + v.aval, 0);
@@ -635,7 +653,7 @@ function presupuesto(R){
         vehiculo_dia: `× ${num(nVeh)} vehículos × ${num(dias)} noches`, persona: `× ${num(nPers)} personas`, perro: `× ${num(perros)} perro${perros === 1 ? '' : 's'}`,
         vehiculo: `× ${num(nVeh)} vehículos`, vehiculo_mes: `× ${num(nVeh)} vehículos × ${num(meses, 1)} meses`, pct: `de ${eur(base)}`}[p.ambito] || ''};
   });
-  return {veh, Rr, total, aval, cat, filas, ferris, visPP, tasas, nPers, km: litros, desv, factor, gastos, perros, A, V, P, dias, ajustado: Object.keys(A).length > 0};
+  return {veh, Rr, total, aval, cat, filas, ferris, visPP, tasas, conCPD, comparaCPD, tasasDe, nPers, km: litros, desv, factor, gastos, perros, A, V, P, dias, ajustado: Object.keys(A).length > 0};
 }
 // Tiempo por país: línea del viaje (cada tramo en su país, en orden) y tabla con días,
 // entradas, fechas y km de cada país.
@@ -750,9 +768,9 @@ function pintarPresupuesto(){
   // Tarjetas y barras
   $('pp-bud-cards').innerHTML = B.veh.map(v => `<div class="pp-card"><div class="lbl">${esc(v.nombre)} · ${esc(v.detalle)}</div><div class="big">${eur(B.Rr[v.id].total)}</div>
       <div class="sub">${eur(B.Rr[v.id].total / Math.max(1, v.personas))} por persona · ${eur(B.Rr[v.id].total / Math.max(1, R.dias))} al día</div>
-      <div class="sub">Combustible ${eur(B.Rr[v.id].comb)} (${num(B.Rr[v.id].litros)} L a ${num(v.l100, 1)} L/100) · aval del CPD ${eur(v.aval)} inmovilizado, no suma</div></div>`).join('')
+      <div class="sub">Combustible ${eur(B.Rr[v.id].comb)} (${num(B.Rr[v.id].litros)} L a ${num(v.l100, 1)} L/100) ${B.conCPD ? ` · aval del CPD ${eur(v.aval)} inmovilizado, no suma` : ' · sin CPD'}</div></div>`).join('')
     + `<div class="pp-card tot"><div class="lbl">Total del viaje</div><div class="big">${eur(B.total)}</div><div class="sub">${num(B.nPers)} personas · ${num(R.dias)} días · ${num(B.km)} km por vehículo${B.desv ? ' (con un ' + num(B.desv * 100) + ' % de desvíos para agua, gasóleo y noche)' : ''}</div>
-      <div class="sub">Además, <strong>${eur(B.aval)}</strong> inmovilizados en los avales del CPD. Dinero comprometido al salir: <strong>${eur(B.total + B.aval)}</strong>.</div></div>`;
+      <div class="sub">${B.conCPD ? `Con CPD. Además, <strong>${eur(B.aval)}</strong> inmovilizados en los avales del carnet. Dinero comprometido al salir: <strong>${eur(B.total + B.aval)}</strong>.` : 'Sin CPD: ni carnet ni aval; las tasas de frontera son las de entrar sin carnet.'}</div></div>`;
   const max = Math.max(1, ...CATS.map(([k]) => B.cat[k]));
   $('pp-bud-barras').innerHTML = CATS.map(([k, l, c]) => `<div class="pp-bar"><span>${l}</span><div class="track">${B.veh.map((v, i) => `<i style="width:${B.Rr[v.id][k] / max * 100}%;background:${c};opacity:${i ? .55 : 1}" title="${esc(v.nombre)}: ${eur(B.Rr[v.id][k])}"></i>`).join('')}</div><span class="v">${eur(B.cat[k])}</span></div>`).join('')
     + `<div class="pp-key">${B.veh.map((v, i) => `<span><i style="opacity:${i ? .55 : 1}"></i>${esc(v.nombre)}</span>`).join('')}</div>`;
@@ -760,23 +778,23 @@ function pintarPresupuesto(){
   $('pp-bud-res-h').innerHTML = `<tr><th>Partida</th>${B.veh.map(v => `<th class="n">${esc(v.nombre)}</th>`).join('')}<th class="n">Total</th></tr>`;
   $('pp-bud-res').innerHTML = CATS.map(([k, l]) => `<tr><td>${l}</td>${B.veh.map(v => `<td class="n">${eur(B.Rr[v.id][k])}</td>`).join('')}<td class="n"><strong>${eur(B.cat[k])}</strong></td></tr>`).join('')
     + `<tr class="tot"><td><strong>Total</strong></td>${B.veh.map(v => `<td class="n"><strong>${eur(B.Rr[v.id].total)}</strong></td>`).join('')}<td class="n"><strong>${eur(B.total)}</strong></td></tr>`
-    + `<tr class="eu"><td>Aval del CPD inmovilizado<span class="nota">No es gasto: el banco lo bloquea y se recupera al devolver el carnet con todos los sellos.</span></td>${B.veh.map(v => `<td class="n">${eur(v.aval)}</td>`).join('')}<td class="n">${eur(B.aval)}</td></tr>`
-    + `<tr class="eu"><td>Dinero comprometido al salir<span class="nota">Total del viaje + avales.</span></td>${B.veh.map(v => `<td class="n">${eur(B.Rr[v.id].total + v.aval)}</td>`).join('')}<td class="n">${eur(B.total + B.aval)}</td></tr>`;
-  // Combustible, visados y tasas por país (todo editable)
+    + (!B.conCPD ? '' : `<tr class="eu"><td>Aval del CPD inmovilizado<span class="nota">No es gasto: el banco lo bloquea y se recupera al devolver el carnet con todos los sellos.</span></td>${B.veh.map(v => `<td class="n">${eur(v.aval)}</td>`).join('')}<td class="n">${eur(B.aval)}</td></tr>`
+    + `<tr class="eu"><td>Dinero comprometido al salir<span class="nota">Total del viaje + avales.</span></td>${B.veh.map(v => `<td class="n">${eur(B.Rr[v.id].total + v.aval)}</td>`).join('')}<td class="n">${eur(B.total + B.aval)}</td></tr>`);
+  // Combustible y visados por país (todo editable)
   const comb = f => B.veh.reduce((t, v) => t + f.km * v.l100 / 100 * f.precio, 0);
   $('pp-bud-paises').innerHTML = B.filas.map(f => f.eu
-    ? `<tr class="eu"><td>${esc(f.n)}<span class="nota">${esc(f.nota)}</span></td><td class="n">${num(f.km)}</td><td class="n">—</td><td class="n">${aj(f.gk, f.precio, f.gd, 0.01, 70)}</td><td class="n">${eur(comb(f))}</td><td colspan="5"></td></tr>`
+    ? `<tr class="eu"><td>${esc(f.n)}<span class="nota">${esc(f.nota)}</span></td><td class="n">${num(f.km)}</td><td class="n">—</td><td class="n">${aj(f.gk, f.precio, f.gd, 0.01, 70)}</td><td class="n">${eur(comb(f))}</td><td colspan="3"></td></tr>`
     : `<tr><td><strong>${esc(f.n)}</strong>${f.entradas > 1 ? ` <small>${f.entradas} estancias</small>` : ''}
         <span class="nota">${f.generico ? 'Gasóleo sin precio publicado: valor genérico' : `Gasóleo: ${f.gasFuente ? `<a href="${esc(f.gasFuente)}" target="_blank" rel="noopener">${esc(host(f.gasFuente))}</a>` : 'fuente'}${f.gasFecha ? ', ' + esc(f.gasFecha) : ''}${f.gasNota ? ' · ' + esc(f.gasNota) : ''}`}</span>
-        <span class="nota">${f.sinVisado ? 'Sin visado' : `Visado: ${esc(f.visTxt)}${f.visUrl ? ` · <a href="${esc(f.visUrl)}" target="_blank" rel="noopener">fuente</a>` : ''}`}${f.tasaTxt ? ' · Tasa: ' + esc(f.tasaTxt) : ''}</span>
+        <span class="nota">${f.sinVisado ? 'Sin visado' : `Visado: ${esc(f.visTxt)}${f.visUrl ? ` · <a href="${esc(f.visUrl)}" target="_blank" rel="noopener">fuente</a>` : ''}`}</span>
         ${f.visAviso ? `<span class="nota av">⚠ La fuente oficial del visado cambió el ${esc(f.visAviso)}: revisar el importe</span>` : ''}</td>
       <td class="n">${num(f.km)}</td><td class="n">${num((R.diasPais[f.s] || 0) * R.factor, 1)}</td>
       <td class="n">${aj(f.gk, f.precio, f.gd, 0.01, 70)}</td><td class="n">${eur(comb(f))}</td>
       <td class="n">${f.sinVisado ? '—' : aj('vis.' + f.s, f.vis, f.visD, 1, 64)}</td>
       <td class="n">${f.sinVisado ? '—' : aj('vis.n.' + f.s, f.visN, '', 1, 52, String(f.entradas))}</td>
-      <td class="n">${f.sinVisado ? '—' : eur(f.vis * f.visN)}</td>
-      <td class="n">${aj('tasa.' + f.s, f.tasa, f.tasaD, 1, 60)}</td><td class="n">${f.tasa ? eur(f.tasa * f.entradas) : '—'}</td></tr>`).join('');
-  $('pp-bud-paises-f').innerHTML = `<tr class="tot"><td><strong>Total</strong></td><td class="n">${num(B.km)}</td><td></td><td></td><td class="n"><strong>${eur(B.cat.comb)}</strong></td><td></td><td></td><td class="n"><strong>${eur(B.visPP)}</strong><span class="nota">${eur(B.visPP * B.nPers)} el grupo</span></td><td></td><td class="n"><strong>${eur(B.tasas)}</strong></td></tr>`;
+      <td class="n">${f.sinVisado ? '—' : eur(f.vis * f.visN)}</td></tr>`).join('');
+  $('pp-bud-paises-f').innerHTML = `<tr class="tot"><td><strong>Total</strong></td><td class="n">${num(B.km)}</td><td></td><td></td><td class="n"><strong>${eur(B.cat.comb)}</strong></td><td></td><td></td><td class="n"><strong>${eur(B.visPP)}</strong><span class="nota">${eur(B.visPP * B.nPers)} el grupo</span></td></tr>`;
+  pintarImportacion(B, aj, host);
   $('pp-bud-gasnota').innerHTML = `Gasóleo: GlobalPetrolPrices del ${esc(BUD.gpp_fecha)} convertido a euros (se actualiza solo cada semana); Mauritania, Gambia y Congo con el precio oficial nacional. Donde no hay precio publicado se usa ${num(BUD.gas_sin_dato, 2)} €/l. Revisar antes de salir.`;
   // Ferris
   $('pp-bud-fer-h').innerHTML = `<tr><th>Trayecto</th>${B.veh.map(v => `<th class="n">${esc(v.nombre)}</th>`).join('')}<th class="n">Total</th></tr>`;
@@ -808,6 +826,44 @@ function pintarPresupuesto(){
   $('pp-bud-pie').innerHTML = `Precios del ${esc(BUD.fecha)}. ${B.ajustado ? 'Incluye valores cambiados por ti (en ámbar). ' : ''}Lo que cambies se guarda en este navegador y vale también para el <a href="${raiz}planificador-clasico/">Planificador clásico</a>.`;
   pintarComparar();
 }
+// Importación temporal del vehículo: selector con / sin CPD, comparación y desglose país por país
+const FIAB = {CONFIRMADO: ['Confirmado', '#2E7D32'], PROBABLE: ['Probable', '#B7791F'], 'EN DISPUTA': ['En disputa', '#B43A3A'], 'SIN CONFIRMAR': ['Sin confirmar', '#5F6B72']};
+function pintarImportacion(B, aj, host){
+  const el = $('pp-bud-cpd'); if (!el) return;
+  const C = B.comparaCPD, lista = fs => fs.map(f => esc(f.n)).join(', ');
+  const dif = C.sin - C.con;
+  el.innerHTML = `<div class="pp-seg" role="group" aria-label="Viaje con o sin carnet de passages">
+      <button type="button" data-cpdmodo="con" class="${B.conCPD ? 'on' : ''}" aria-pressed="${B.conCPD}" title="Calcular el viaje llevando carnet de passages: cuenta el carnet y lo que cobra cada país con él; el aval queda inmovilizado">Con CPD</button>
+      <button type="button" data-cpdmodo="sin" class="${B.conCPD ? '' : 'on'}" aria-pressed="${!B.conCPD}" title="Calcular el viaje sin carnet: sin carnet ni aval, pero pagando en cada frontera el passavant, laissez-passer o TIP">Sin CPD</button></div>
+    <div class="pp-cards pp-cpd-cmp">
+      <div class="pp-card${B.conCPD ? ' tot' : ''}"><div class="lbl">Con CPD</div><div class="big">${eur(C.con)}</div>
+        <div class="sub">Carnets ${eur(B.veh.reduce((t, v) => t + v.cpdCoste, 0))} + tasas de frontera ${eur(C.con - B.veh.reduce((t, v) => t + v.cpdCoste, 0))}</div>
+        <div class="sub">Además, <strong>${eur(C.aval)}</strong> de aval inmovilizado (se recupera)</div></div>
+      <div class="pp-card${B.conCPD ? '' : ' tot'}"><div class="lbl">Sin CPD</div><div class="big">${eur(C.sin)}</div>
+        <div class="sub">Passavants, laissez-passer, TIP y tasas de frontera; sin aval</div></div>
+      <div class="pp-card"><div class="lbl">Diferencia</div><div class="big">${dif >= 0 ? '+' : '−'}${eur(Math.abs(dif))}</div>
+        <div class="sub">${dif >= 0 ? 'Sin CPD sale más caro' : 'Sin CPD sale más barato'} en este viaje${C.sinDato.length ? ', sin contar los países sin importe' : ''}</div></div></div>
+    <div class="pp-cpd-veh">Antigüedad (cambia lo que cobra Senegal sin carnet): ${B.veh.map(v => `<label title="Marca si el vehículo tendrá más de 8 años al cruzar la frontera"><input type="checkbox" data-ajb="${v.id}.mas8" data-def="${BUD.vehiculos.find(x => x.id === v.id).mas8 ? 1 : 0}" ${v.mas8 ? 'checked' : ''}> ${esc(v.nombre)}: más de 8 años</label>`).join('')}</div>
+    ${C.noViable.length ? `<p class="pp-cpd-av no">⛔ <strong>Sin CPD no hay vía de entrada documentada en: ${lista(C.noViable)}.</strong> Si el viaje pasa por ahí, el carnet es imprescindible aunque el resto se haga sin él.</p>` : ''}
+    ${C.dudoso.length ? `<p class="pp-cpd-av">⚠ Sin CPD, en ${lista(C.dudoso)} hay entradas documentadas, pero la norma exige el carnet o las fuentes no coinciden: contad con discusión en frontera.</p>` : ''}
+    ${C.sinDato.length ? `<p class="pp-cpd-av">ℹ Sin importe localizado sin carnet (cuentan 0 €): ${lista(C.sinDato)}.</p>` : ''}`;
+  const P = B.filas.filter(f => f.s), V2 = B.veh;
+  $('pp-bud-imp-h').innerHTML = `<tr><th>País</th><th class="n">Entradas</th><th class="n" title="Tasas de carretera, carbon tax, peajes de frontera…: se pagan igual con o sin carnet">Siempre</th><th class="n" title="Lo que se paga además entrando con carnet">Con CPD</th><th class="n" title="Lo que se paga además entrando sin carnet (passavant, laissez-passer, TIP)">Sin CPD</th>${V2.map(v => `<th class="n">${esc(v.nombre)}</th>`).join('')}</tr>`;
+  $('pp-bud-imp').innerHTML = P.map(f => {
+    const im = f.im, fb = FIAB[im.fiab] || ['', '#5F6B72'];
+    const det = [im.fija_txt ? 'Siempre: ' + esc(im.fija_txt) : '', im.con_txt ? 'Con CPD: ' + esc(im.con_txt) : '', im.sin_txt ? 'Sin CPD: ' + esc(im.sin_txt) : '', im.sinv_txt ? 'Más de 8 años: ' + esc(im.sinv_txt) : ''].filter(Boolean).join(' · ');
+    const fu = (im.fuentes || []).map(([tt, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener" title="${esc(tt)}">${esc(host(u))}</a>`).join(' · ');
+    return `<tr${im.ok === 'no' && !B.conCPD ? ' class="pp-imp-no"' : ''}><td><strong>${esc(f.n)}</strong>${fb[0] ? ` <span class="pp-fiab" style="color:${fb[1]}">${fb[0]}</span>` : ''}${im.ok === 'no' ? ' <span class="pp-fiab" style="color:#B43A3A">sin CPD no se entra</span>' : im.ok === 'dudoso' ? ' <span class="pp-fiab" style="color:#B7791F">sin CPD, dudoso</span>' : ''}
+        ${det ? `<span class="nota">${det}</span>` : ''}${fu ? `<span class="nota">Fuentes: ${fu}</span>` : ''}</td>
+      <td class="n">${num(f.entradas)}</td>
+      <td class="n">${aj('imp.fija.' + f.s, f.imFija, im.fija || 0, 1, 56)}</td>
+      <td class="n">${aj('imp.con.' + f.s, f.imCon, im.con || 0, 1, 56)}</td>
+      <td class="n">${f.imSinDato ? aj('imp.sin.' + f.s, f.imSin, im.sin || 0, 1, 56) : aj('imp.sin.' + f.s, 0, 0, 1, 56, '—').replace('<input ', '<input title="Sin importe localizado: cuenta 0 €. Escribe el importe si lo conoces." ')}${f.imSinV != null ? `<span class="nota">más de 8 años: ${aj('imp.sinv.' + f.s, f.imSinV, im.sinv, 1, 56)}</span>` : ''}</td>
+      ${V2.map(v => `<td class="n">${eur(f.porEntrada(v, B.conCPD) * f.entradas)}</td>`).join('')}</tr>`; }).join('');
+  $('pp-bud-imp-f').innerHTML = `<tr class="tot"><td><strong>Tasas de frontera ${B.conCPD ? 'con' : 'sin'} CPD</strong></td><td></td><td></td><td></td><td></td>${V2.map(v => `<td class="n"><strong>${eur(B.tasasDe(v, B.conCPD))}</strong></td>`).join('')}</tr>`
+    + (B.conCPD ? `<tr class="eu"><td>Carnet de passages (RACE) y costes del aval</td><td></td><td></td><td></td><td></td>${V2.map(v => `<td class="n">${eur(v.cpdCoste)}</td>`).join('')}</tr>` : '')
+    + `<tr class="tot"><td><strong>Importación temporal del vehículo</strong><span class="nota">Es la partida del mismo nombre en el resumen.</span></td><td></td><td></td><td></td><td></td>${V2.map(v => `<td class="n"><strong>${eur(B.Rr[v.id].impv)}</strong></td>`).join('')}</tr>`;
+}
 // Descargas: hoja de cálculo con fórmulas (el mismo generador del Planificador clásico) y CSV del resumen
 function ctxXlsx(){
   const B = R.bud, V = B.V, f = R.factor;
@@ -822,8 +878,10 @@ function ctxXlsx(){
   if (!R.conVuelta) FE.push({dir: 'vuelta', f: {origen: '—', puerto: 'sin vuelta planificada', naviera: 'No se cuenta', nota: 'la vuelta aún no está en el plan', h: 0}, precios: B.veh.map(() => 0), diasFerry: 0});
   const euRows = B.filas.filter(x => x.eu).map(x => ({key: 'eu' + x.eu, n: x.n, nota: x.nota, km: x.kmBase, gk: x.gk, gd: x.gd}));
   const visOut = B.filas.filter(x => x.s && !x.sinVisado).map(x => ({s: x.s, eur: x.vis, n: x.visN, txt: x.visTxt, url: x.visUrl}));
-  const tasOut = B.filas.filter(x => x.s).map(x => ({s: x.s, eur: x.tasa, n: x.entradas, txt: x.tasaTxt || 'Sin dato'}));
-  const res = {FE, trayectosPerro: R.conVuelta ? 2 : 1, euRows, ruta: {pas, o: [...new Set(R.runs.map(r => r.s))]}, rv: kmdia, rt: Math.max(50, +S.kmdia_t || 450), margen: f - 1, fijos: 0, factor: B.factor, desv: B.desv,
+  const tasOut = B.filas.filter(x => x.s).map(x => ({s: x.s, eurV: B.veh.map(v => x.porEntrada(v, B.conCPD)), n: x.entradas,
+    txt: [x.im.fija_txt, B.conCPD ? x.im.con_txt : (x.imSinDato ? x.im.sin_txt : 'Sin importe localizado: ' + (x.im.sin_txt || '')),
+      !B.conCPD && x.imSinV != null ? 'Más de 8 años: ' + (x.im.sinv_txt || '') : ''].filter(Boolean).join(' · ') || '—'}));
+  const res = {FE, conCPD: B.conCPD, trayectosPerro: R.conVuelta ? 2 : 1, euRows, ruta: {pas, o: [...new Set(R.runs.map(r => r.s))]}, rv: kmdia, rt: Math.max(50, +S.kmdia_t || 450), margen: f - 1, fijos: 0, factor: B.factor, desv: B.desv,
     visOut, tasOut, orden: [...new Set(R.runs.map(r => r.s))], salida: fecha(addDays(S.salida, 0), true), regreso: fecha(addDays(S.salida, R.dias), true)};
   const D = {vehiculos: BUD.vehiculos, params: BUD.params, perro_ferry: BUD.perro_ferry, ruta: {origen: CFG.origen, gas_sin_dato: BUD.gas_sin_dato}};
   return {D, V, res, PA: PAx};
@@ -1496,6 +1554,10 @@ document.addEventListener('click', e => {
   if (b) { const dlg = b.closest('dialog'); if (dlg) dlg.close(); mover(b.dataset.id, b.dataset.pp); return; }
   const fi = e.target.closest('[data-ficha]'); if (fi) { abrirFicha(fi.dataset.ficha); return; }
   const cr = e.target.closest('[data-crear]'); if (cr) { const [la, lo] = cr.dataset.crear.split(',').map(Number); crearEn({lat: la, lng: lo}); return; }
+  const cm = e.target.closest('[data-cpdmodo]');
+  if (cm) { const A = ajustes(); if (cm.dataset.cpdmodo === 'sin') A['cpd.sin'] = 1; else delete A['cpd.sin'];
+    try { localStorage.setItem(AJ_KEY, JSON.stringify(A)); } catch(err) {} calcular();
+    msg(cm.dataset.cpdmodo === 'sin' ? 'Presupuesto sin CPD: sin carnet ni aval, con los permisos de cada frontera.' : 'Presupuesto con CPD: carnet, aval inmovilizado y lo que cobra cada país con carnet.'); return; }
   const rn = e.target.closest('[data-renombrar]'); if (rn) { e.preventDefault(); renombrarLibre(rn.dataset.renombrar); return; }
   const ed = e.target.closest('[data-editar]'); if (ed) { editarPropio(ed.dataset.editar); return; }
   const fa = e.target.closest('[data-fradd]'); if (fa) { const [m, fid] = fa.dataset.fradd.split('|'), f = FRID[fid]; if (!f) return;
@@ -1558,6 +1620,12 @@ document.addEventListener('change', e => {
   if (e.target.id === 'pp-kmdia') { S.kmdia = Math.max(50, +e.target.value || 250); save(); calcular(); }
   if (e.target.id === 'pp-kmdiat') { S.kmdia_t = Math.max(50, +e.target.value || 450); save(); calcular(); }
   if (e.target.id === 'pp-margen') { S.margen = Math.max(0, +e.target.value || 0); save(); calcular(); }
+  if (e.target.dataset.ajb) {   // casillas sí/no del presupuesto (p. ej. «más de 8 años»)
+    const k = e.target.dataset.ajb, v = e.target.checked ? 1 : 0, A = ajustes();
+    if (v === +e.target.dataset.def) delete A[k]; else A[k] = v;
+    try { localStorage.setItem(AJ_KEY, JSON.stringify(A)); } catch(err) {}
+    calcular(); return;
+  }
   if (e.target.dataset.aj) {
     const k = e.target.dataset.aj, v = e.target.value, A = ajustes();
     if (v === '' || (e.target.dataset.def !== '' && parseFloat(v) === parseFloat(e.target.dataset.def))) delete A[k]; else A[k] = parseFloat(v);
