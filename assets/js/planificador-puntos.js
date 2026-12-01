@@ -812,6 +812,46 @@ function planDocs(p){
   const t = Object.entries(g).map(([n, k]) => `${k} × ${esc(n)}`).join(' + ');
   return t || '—';
 }
+// Gastos de un solo vehículo (se abre tocando su tarjeta): cada partida con su cálculo y su detalle
+let VSEL = ''; try { VSEL = sessionStorage.getItem('a27-pp-vsel') || ''; } catch(e) {}
+function pintarVehiculo(B){
+  const box = $('pp-bud-vdet'); if (!box) return;
+  const v = B.veh.find(x => x.id === VSEL);
+  if (!v) { box.hidden = true; box.innerHTML = ''; return; }
+  const r = B.Rr[v.id], P = B.P, dias = R.dias, meses = dias / 30.4, pf = B.filas.filter(f => f.s);
+  const tabla = (cab, filas) => `<table><thead><tr>${cab.map((c, i) => `<th${i ? ' class="n"' : ''}>${c}</th>`).join('')}</tr></thead><tbody>${filas.join('')}</tbody></table>`;
+  const e2 = x => num(x, x % 1 ? 2 : 0) + ' €';
+  const det = (t, html) => html ? `<details><summary>${t}</summary>${html}</details>` : '';
+  // Combustible, país por país
+  const comb = B.filas.filter(f => f.km > 0).map(f => { const l = f.km * v.l100 / 100;
+    return `<tr><td>${esc(f.n)}</td><td class="n">${num(f.km)}</td><td class="n">${num(l)}</td><td class="n">${num(f.precio, 2)}</td><td class="n">${eur(l * f.precio)}</td></tr>`; });
+  // Visados: lo de cada persona × las personas de este vehículo
+  const vis = pf.filter(f => f.visEur > 0).map(f => `<tr><td>${esc(f.n)}</td><td class="n">${eur(f.visEur)}</td><td class="n">${eur(f.visEur * v.personas)}</td></tr>`);
+  // Importación temporal: carnet + lo que paga en cada país
+  const imp = pf.map(f => ({f, x: f.impDe(v, B.conCPD)})).filter(o => o.x.eur > 0)
+    .map(({f, x}) => `<tr><td>${esc(f.n)}${x.det.length ? `<span class="como">${esc(x.det.join(' · '))}</span>` : ''}</td><td class="n">${num(f.estN)}</td><td class="n">${eur(x.eur)}</td></tr>`);
+  if (B.conCPD && v.cpd) imp.unshift(`<tr><td>Carnet de passages (RACE) y costes del aval</td><td class="n">—</td><td class="n">${eur(v.cpd)}</td></tr>`);
+  const fer = B.ferris.map(x => { const pr = x.precios[B.veh.indexOf(v)]; return `<tr><td>${x.dir === 'ida' ? 'Ida' : 'Vuelta'}: ${esc(x.dir === 'ida' ? x.f.origen + ' → ' + x.f.puerto : x.f.puerto + ' → ' + x.f.origen)}</td><td class="n">${eur(pr.eur)}</td></tr>`; });
+  const trPerro = R.conVuelta ? 2 : 1;
+  const filas = [
+    ['Combustible', r.comb, `${num(r.litros)} L a ${num(v.l100, 1)} L/100 km, con el gasóleo de cada país`, det('País por país', tabla(['País', 'Km', 'Litros', '€/litro', '€'], comb))],
+    ['Visados', r.vis, `${num(v.personas)} persona${v.personas === 1 ? '' : 's'} × ${eur(B.visPP)} por persona`, det('País por país', vis.length ? tabla(['País', 'Por persona', 'Este vehículo'], vis) : '')],
+    ['Importación temporal del vehículo', r.impv, B.conCPD ? `Con CPD: carnet ${eur(v.cpd)} + tasas de frontera ${eur(r.impv - v.cpd)}` : 'Sin CPD: passavants, laissez-passer, TIP y tasas de frontera', det('País por país', imp.length ? tabla(['País', 'Entradas', '€'], imp) : '')],
+    ['Vehículo: seguros y mantenimiento', r.veh, `Seguros ${e2(P.seguros)} + mantenimiento, recambios y neumáticos ${e2(P.mantenimiento)}`, ''],
+    ['Ferris', r.ferry, B.ferris.length > 1 ? 'Ida y vuelta, coche con conductor + pasajes' : 'Solo la ida (la vuelta no está planificada)', det('Trayectos', tabla(['Trayecto', '€'], fer))],
+    ['Comida, noches y actividades', r.vida, `Comida ${e2(P.comida)} × ${num(v.personas)} pers. × ${num(dias)} días + noche ${e2(P.noche)} × ${num(dias)} + actividades ${e2(P.parques)} × ${num(v.personas)} pers.`, ''],
+    ['Perro', r.perro, v.perros ? `Comida ${e2(P.perro_comida)} × ${num(dias)} días + trámites ${e2(P.perro_tramites)} + ferry ${trPerro} × ${e2(BUD.perro_ferry)}, por perro (${num(v.perros)})` : 'Este vehículo no lleva perro', ''],
+    ['Comunicaciones', r.otros, `${e2(P.comunicaciones)} al mes × ${num(meses, 1)} meses`, ''],
+    ['Imprevistos', r.imp, `${num(P.imprevistos)} % de ${eur(r.total - r.imp)}`, '']];
+  box.hidden = false;
+  box.innerHTML = `<div class="pp-vdet-h"><div><h4>${esc(v.nombre)} · ${esc(v.detalle)}</h4><small>${num(v.personas)} persona${v.personas === 1 ? '' : 's'}${v.perros ? ' · ' + num(v.perros) + ' perro' + (v.perros === 1 ? '' : 's') : ''} · ${num(dias)} días · ${num(B.km)} km · ${B.conCPD ? 'con CPD' : 'sin CPD'}</small></div>
+    <div style="text-align:right"><div class="big">${eur(r.total)}</div><small>${eur(r.total / Math.max(1, v.personas))} por persona · ${eur(r.total / Math.max(1, dias))} al día</small></div></div>
+    <table><thead><tr><th>Partida</th><th class="n">€</th><th class="n">% del total</th></tr></thead><tbody>
+    ${filas.map(([n, eurV, como, d]) => `<tr><td><strong>${n}</strong><span class="como">${como}</span>${d}</td><td class="n">${eur(eurV)}</td><td class="n">${num(eurV / Math.max(1, r.total) * 100, 1)} %</td></tr>`).join('')}
+    <tr class="tot"><td>Total ${esc(v.nombre)}</td><td class="n">${eur(r.total)}</td><td class="n">100 %</td></tr>
+    ${B.conCPD && v.aval ? `<tr><td>Aval del CPD inmovilizado<span class="como">No es gasto: se recupera al devolver el carnet con todos los sellos</span></td><td class="n">${eur(v.aval)}</td><td></td></tr>` : ''}</tbody></table>
+    <p class="pp-ayuda">Toca otra vez la tarjeta para cerrarlo. Los precios se cambian en las tablas de abajo y valen para los dos vehículos, salvo consumo, personas, perros y ferris, que son de cada uno.</p>`;
+}
 function pintarPresupuesto(){
   const B = R && R.bud; if (!B || !$('pp-bud')) return;
   const hay = R.todos.length > 0;
@@ -822,14 +862,17 @@ function pintarPresupuesto(){
   const aj = (k, v, d, step, w, ph) => `<input type="number" min="0" step="${step}" value="${ph ? (k in B.A ? esc(B.A[k]) : '') : +(+v).toFixed(2)}" ${ph ? `placeholder="${esc(ph)}"` : ''} data-aj="${k}" data-def="${ph ? '' : d}" class="${k in B.A ? 'edited' : ''}" style="width:${w || 74}px" autocomplete="off" data-1p-ignore data-lpignore="true">`;
   const host = u => (String(u || '').match(/^https?:\/\/(?:www\.)?([^/]+)/) || [, ''])[1];
   // Tarjetas y barras
-  $('pp-bud-cards').innerHTML = B.veh.map(v => `<div class="pp-card"><div class="lbl">${esc(v.nombre)} · ${esc(v.detalle)}</div><div class="big">${eur(B.Rr[v.id].total)}</div>
+  if (VSEL && !B.veh.some(v => v.id === VSEL)) VSEL = '';
+  $('pp-bud-cards').innerHTML = B.veh.map(v => `<div class="pp-card vsel${VSEL === v.id ? ' on' : ''}" data-vsel="${esc(v.id)}" role="button" tabindex="0" aria-pressed="${VSEL === v.id}" title="${VSEL === v.id ? 'Ocultar el detalle de ' + esc(v.nombre) : 'Ver todos los gastos de ' + esc(v.nombre) + ' por separado: combustible país por país, visados, fronteras, ferris, vida y perro'}"><div class="lbl">${esc(v.nombre)} · ${esc(v.detalle)}</div><div class="big">${eur(B.Rr[v.id].total)}</div>
       <div class="sub">${eur(B.Rr[v.id].total / Math.max(1, v.personas))} por persona · ${eur(B.Rr[v.id].total / Math.max(1, R.dias))} al día</div>
-      <div class="sub">Combustible ${eur(B.Rr[v.id].comb)} (${num(B.Rr[v.id].litros)} L a ${num(v.l100, 1)} L/100) ${B.conCPD ? ` · aval del CPD ${eur(v.aval)} inmovilizado, no suma` : ' · sin CPD'}</div></div>`).join('')
+      <div class="sub">Combustible ${eur(B.Rr[v.id].comb)} (${num(B.Rr[v.id].litros)} L a ${num(v.l100, 1)} L/100) ${B.conCPD ? ` · aval del CPD ${eur(v.aval)} inmovilizado, no suma` : ' · sin CPD'}</div>
+      <div class="ver">${VSEL === v.id ? '▾ Ocultar el detalle' : '▸ Ver sus gastos por separado'}</div></div>`).join('')
     + `<div class="pp-card tot"><div class="lbl">Total del viaje</div><div class="big">${eur(B.total)}</div><div class="sub">${num(B.nPers)} personas · ${num(R.dias)} días · ${num(B.km)} km por vehículo${B.desv ? ' (con un ' + num(B.desv * 100) + ' % de desvíos para agua, gasóleo y noche)' : ''}</div>
       <div class="sub">${B.conCPD ? `Con CPD. Además, <strong>${eur(B.aval)}</strong> inmovilizados en los avales del carnet. Dinero comprometido al salir: <strong>${eur(B.total + B.aval)}</strong>.` : 'Sin CPD: ni carnet ni aval; las tasas de frontera son las de entrar sin carnet.'}</div></div>`;
   const max = Math.max(1, ...CATS.map(([k]) => B.cat[k]));
   $('pp-bud-barras').innerHTML = CATS.map(([k, l, c]) => `<div class="pp-bar"><span>${l}</span><div class="track">${B.veh.map((v, i) => `<i style="width:${B.Rr[v.id][k] / max * 100}%;background:${c};opacity:${i ? .55 : 1}" title="${esc(v.nombre)}: ${eur(B.Rr[v.id][k])}"></i>`).join('')}</div><span class="v">${eur(B.cat[k])}</span></div>`).join('')
     + `<div class="pp-key">${B.veh.map((v, i) => `<span><i style="opacity:${i ? .55 : 1}"></i>${esc(v.nombre)}</span>`).join('')}</div>`;
+  pintarVehiculo(B);
   // Resumen por partida y vehículo
   $('pp-bud-res-h').innerHTML = `<tr><th>Partida</th>${B.veh.map(v => `<th class="n">${esc(v.nombre)}</th>`).join('')}<th class="n">Total</th></tr>`;
   $('pp-bud-res').innerHTML = CATS.map(([k, l]) => `<tr><td>${l}</td>${B.veh.map(v => `<td class="n">${eur(B.Rr[v.id][k])}</td>`).join('')}<td class="n"><strong>${eur(B.cat[k])}</strong></td></tr>`).join('')
@@ -1645,7 +1688,11 @@ function encuadrar(){
 }
 
 // ------------------------------------------------------------------ eventos
+document.addEventListener('keydown', e => { const vs = e.target.closest && e.target.closest('[data-vsel]'); if (vs && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); vs.click(); } });
 document.addEventListener('click', e => {
+  const vs = e.target.closest('[data-vsel]');
+  if (vs) { VSEL = VSEL === vs.dataset.vsel ? '' : vs.dataset.vsel; try { sessionStorage.setItem('a27-pp-vsel', VSEL); } catch(x) {}
+    pintarPresupuesto(); if (VSEL) $('pp-bud-vdet').scrollIntoView({block: 'nearest', behavior: 'smooth'}); return; }
   const b = e.target.closest('[data-pp]');
   if (b) { const dlg = b.closest('dialog'); if (dlg) dlg.close(); mover(b.dataset.id, b.dataset.pp); return; }
   const fi = e.target.closest('[data-ficha]'); if (fi) { abrirFicha(fi.dataset.ficha); return; }

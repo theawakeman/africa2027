@@ -186,6 +186,23 @@ table.pp-comp .mas{color:#B43A3A;font-weight:700}table.pp-comp .menos{color:#2E7
 .pp-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
 .pp-card{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:12px 14px}
 .pp-card.tot{border-color:#1E7A8A}
+.pp-card.vsel{cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.pp-card.vsel:hover{border-color:#1E7A8A}
+.pp-card.vsel:focus-visible{outline:2px solid #1E7A8A;outline-offset:2px}
+.pp-card.vsel.on{border-color:#1E7A8A;box-shadow:0 0 0 2px #1E7A8A inset}
+.pp-card .ver{font-size:12px;font-weight:700;color:#1E7A8A;margin-top:6px}
+.pp-vdet{margin:12px 0;border:1px solid #1E7A8A;border-radius:12px;background:var(--surface);padding:12px 14px}
+.pp-vdet-h{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.pp-vdet-h h4{margin:0;font-size:16px;color:var(--head)}
+.pp-vdet-h .big{font-size:24px;font-weight:800;color:var(--head);font-variant-numeric:tabular-nums}
+.pp-vdet table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}
+.pp-vdet td,.pp-vdet th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.pp-vdet th{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft)}
+.pp-vdet td.n,.pp-vdet th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pp-vdet tr.tot td{font-weight:800;border-top:2px solid var(--line)}
+.pp-vdet .como{display:block;font-size:12px;color:var(--ink-soft)}
+.pp-vdet details{margin-top:2px}.pp-vdet summary{cursor:pointer;font-size:12px;color:#1E7A8A}
+.pp-vdet details table{font-size:12.5px;margin:4px 0 6px}
 .pp-card .lbl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--teal)}
 .pp-card .big{font-size:26px;font-weight:800;color:var(--head);font-variant-numeric:tabular-nums;line-height:1.2}
 .pp-card .sub{font-size:12.5px;color:var(--ink-soft);margin-top:2px}
@@ -293,6 +310,7 @@ table.pp-bt input.edited,.pp-veh input.edited{border-color:var(--amber);backgrou
 <section id="pp-bud" class="pp-bud" hidden aria-labelledby="pp-bud-t">
   <h2 id="pp-bud-t">Presupuesto del viaje</h2>
   <div class="pp-cards" id="pp-bud-cards"></div>
+  <div class="pp-vdet" id="pp-bud-vdet" hidden></div>
   <div class="pp-bars" id="pp-bud-barras"></div>
   <div class="pp-tw"><table class="pp-bt"><thead id="pp-bud-res-h"></thead><tbody id="pp-bud-res"></tbody></table></div>
   <div class="pp-acc"><button type="button" class="pp-b big ida" id="pp-xlsx" title="Descarga una hoja de cálculo con el viaje y el presupuesto, con fórmulas: si cambias un dato en Excel, Numbers o Google Sheets, se recalcula todo">Descargar la hoja de cálculo (.xlsx, con fórmulas)</button><button type="button" class="pp-b big" id="pp-csv" title="Descarga solo la tabla resumen del presupuesto, en CSV (sin fórmulas)">Solo el resumen (CSV)</button><button type="button" class="pp-b big x" id="pp-reset" title="Deshace todos tus cambios en precios, vehículos y gastos (aquí y en el Planificador clásico). Los puntos del viaje no cambian.">Volver a todos los valores iniciales</button></div>
@@ -348,7 +366,7 @@ table.pp-bt input.edited,.pp-veh input.edited{border-color:var(--amber);backgrou
 <script src="../assets/js/fotos-4x4.js?v=7d053de40f"></script>
 <script src="../assets/js/presupuesto-xlsx.js?v=5d6c4debba"></script>
 <script src="../assets/js/estancias.js?v=3c567b24fc"></script>
-<script src="../assets/js/planificador-puntos.js?v=abac5b1e52"></script>
+<script src="../assets/js/planificador-puntos.js?v=bb4173e6f1"></script>
 <script src="../assets/js/viaje.js?v=14612cf4a2"></script>
 
 <div id="upd" hidden style="position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:999;background:#16324F;color:#fff;font-family:Archivo,sans-serif;font-size:14px;padding:10px 18px;border-radius:99px;box-shadow:0 4px 18px rgba(0,0,0,.35);cursor:pointer">Nueva versión disponible · toca para actualizar</div>
