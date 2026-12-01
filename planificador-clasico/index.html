@@ -65,14 +65,19 @@
 .bud-chip small{font-size:10.5px;color:var(--ink-soft)}
 .bud-viajes{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:12px 14px;margin:6px 0 16px;font-family:"Archivo",sans-serif}
 .bv-row{display:grid;grid-template-columns:110px minmax(0,1fr) auto auto;gap:8px;align-items:center;margin:4px 0}
-.bv-row:nth-child(2){grid-template-columns:110px minmax(0,1fr) auto}
+.bv-act{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:8px 10px;border-radius:8px;background:var(--surface2);border-left:4px solid #1E7A8A;margin-bottom:8px}
+.bv-act .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-soft)}.bv-act b{font-size:15px}.bv-act small{flex:1 1 100%;font-size:12.5px;color:var(--ink-soft)}
+.bv-act.borrador{border-left-color:#B43A3A}
+.bv-btns{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}.bv-hist{display:flex;gap:6px;margin-left:auto}
+.bv-form{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}.bv-form input[type=text]{flex:1 1 220px}.bv-form select{width:auto!important}
+.bud-viajes button[disabled]{opacity:.45;cursor:default}
 .bv-l{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--teal)}
 .bud-viajes select,.bud-viajes input[type=text]{width:100%;max-width:none;font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .bud-viajes button{font-family:"Archivo",sans-serif;font-weight:600;font-size:13px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;white-space:nowrap}
 .bud-viajes button.primary{background:var(--teal);border-color:var(--teal);color:#fff}
 .bv-pie{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--ink-soft);margin-top:6px}
 .bud-viajes .lnk{background:none;border:0;padding:0;color:var(--teal);text-decoration:underline;cursor:pointer;font-weight:600;font-size:13px}
-@media (max-width:640px){.bv-row,.bv-row:nth-child(2){grid-template-columns:1fr 1fr}.bv-l{grid-column:1/-1}.bv-row select,.bv-row input[type=text],.bv-row:nth-child(2) button{grid-column:1/-1}}
+@media (max-width:640px){.bv-row{grid-template-columns:1fr 1fr}.bv-l{grid-column:1/-1}.bv-row select{grid-column:1/-1}.bv-hist{margin-left:0}}
 .bud-mapkey{display:flex;flex-wrap:wrap;gap:14px;font-family:"Archivo",sans-serif;font-size:12.5px;color:var(--ink-soft);margin:6px 0 0}
 .bud-mapkey i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}
 #bud-mapa .leaflet-interactive{cursor:pointer}
@@ -145,10 +150,12 @@
 <main class="bud" style="max-width:1200px">
 <section id="ruta"><h2>Ruta</h2>
 <p class="callout" style="display:block;margin-top:0"><strong>Este es el planificador anterior, por países.</strong> El <a href="../planificador/">Planificador</a> principal es ahora el de puntos (se eligen los puntos de interés de la ida y de la vuelta en el mapa). Aquí siguen tus viajes guardados; desde el Planificador puedes traer el último que calcules aquí con «Traer el viaje del Planificador clásico».</p>
-<div class="bud-viajes">
-<div class="bv-row"><label class="bv-l" for="viaje-sel">Mis viajes</label><select id="viaje-sel" aria-label="Viajes guardados"></select><button type="button" id="viaje-cargar">Cargar</button><button type="button" id="viaje-borrar">Borrar</button></div>
-<div class="bv-row"><label class="bv-l" for="viaje-nombre">Guardar como</label><input type="text" id="viaje-nombre" placeholder="Nombre del viaje (p. ej. Túnez – Tinduf)" maxlength="60" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"><button type="button" class="primary" id="viaje-guardar">Guardar</button></div>
-<div class="bv-pie"><span id="viaje-actual"></span><span class="bv-arch"><button type="button" class="lnk" id="viaje-exportar">Descargar mis viajes</button> · <label class="lnk">Importar<input type="file" id="viaje-importar" accept=".json,application/json" hidden></label></span></div>
+<div class="bud-viajes" id="bud-mis">
+<div class="bv-act" id="viaje-act" title="El viaje que estás montando ahora en esta página"></div>
+<div class="bv-btns"><button type="button" class="primary" id="viaje-nuevo" title="Crea un viaje nuevo y lo abre: con la ruta vacía o con la ruta planificada, y con tus precios y ajustes de ahora. El viaje abierto se queda guardado tal como está.">＋ Nuevo viaje</button><button type="button" id="viaje-copia">Duplicar</button><button type="button" id="viaje-renom">Renombrar</button><span class="bv-hist"><button type="button" id="viaje-deshacer" disabled>↶ Deshacer</button><button type="button" id="viaje-rehacer" disabled>↷ Rehacer</button></span></div>
+<form class="bv-form" id="viaje-form" hidden autocomplete="off"><input type="text" id="viaje-nombre" maxlength="60" autocomplete="off" data-1p-ignore data-lpignore="true" data-form-type="other"><select id="viaje-base" hidden title="Con qué ruta empieza el viaje nuevo"><option value="vacio">con la ruta vacía</option><option value="plan">con la ruta planificada</option></select><button type="submit" class="primary" id="viaje-ok">Guardar</button><button type="button" id="viaje-cancel" title="Cerrar sin hacer nada">Cancelar</button></form>
+<div class="bv-row"><label class="bv-l" for="viaje-sel">Mis viajes</label><select id="viaje-sel" aria-label="Viajes guardados" title="Viajes guardados en este navegador, del más reciente al más antiguo. El marcado con ● es el que tienes abierto."></select><button type="button" id="viaje-cargar">Abrir</button><button type="button" id="viaje-borrar">Borrar</button></div>
+<div class="bv-pie"><span>Siempre hay un viaje abierto; si tiene nombre, cada cambio se guarda solo en él. <b>Duplicar</b> sirve para comparar variantes sin tocar el original.</span><span class="bv-arch"><button type="button" class="lnk" id="viaje-exportar" title="Descarga un archivo .json con todos tus viajes del Planificador clásico, como copia de seguridad o para pasarlos a otro navegador">Descargar copia</button> · <label class="lnk" title="Añade a «Mis viajes» los viajes de un archivo descargado con «Descargar copia». No borra ni cambia los que ya tienes: si un nombre coincide, el importado entra como «Nombre (2)».">Importar copia<input type="file" id="viaje-importar" accept=".json,application/json" hidden></label></span></div>
 </div>
 <div class="bud-grid" id="bud-ruta-cards"></div>
 <ul class="bud-avisos" id="bud-avisos"></ul>
@@ -214,7 +221,7 @@
 <script src="../assets/vendor/leaflet.js"></script>
 <script src="../assets/vendor/Sortable.min.js"></script>
 <script src="../assets/js/presupuesto-xlsx.js?v=1f6e937048"></script>
-<script src="../assets/js/presupuesto.js?v=5ae41123c1"></script>
+<script src="../assets/js/presupuesto.js?v=711fc01c36"></script>
 <script src="../assets/js/viaje.js?v=14612cf4a2"></script>
 
 <div id="upd" hidden style="position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:999;background:#16324F;color:#fff;font-family:Archivo,sans-serif;font-size:14px;padding:10px 18px;border-radius:99px;box-shadow:0 4px 18px rgba(0,0,0,.35);cursor:pointer">Nueva versión disponible · toca para actualizar</div>

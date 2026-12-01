@@ -4,7 +4,8 @@
 const D = A27_BUDGET, RU = D.ruta, PA = RU.paises, KEY = 'a27-presupuesto-v1';
 let S = {};
 try { S = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch(e) { S = {}; }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} };
+// Cada cambio: estado en curso, autoguardado en el viaje abierto (si tiene nombre) y paso para deshacer
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} setTimeout(() => { programarAuto(); programarHist(); }, 0); };
 const get = (k, dflt) => (k in S ? S[k] : dflt);
 const grp = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const eur = v => { const r = Math.round(v); return (r < 0 ? '−' : '') + grp(Math.abs(r)) + ' €'; };
@@ -635,7 +636,7 @@ function compute(){
 const RKEY = 'a27-ruta-resumen';
 function nombreViaje(){
   const V = leerViajes(), cur = viajeActual();
-  return cur && V[cur] ? cur + (JSON.stringify(V[cur].S) === JSON.stringify(S) ? '' : ' (con cambios)') : (Object.keys(S).length ? 'Viaje sin guardar' : 'Ruta planificada');
+  return cur && V[cur] ? cur : (Object.keys(S).length ? 'Viaje sin guardar' : 'Ruta planificada');
 }
 function publicarResumen(R, FE, dias, diasRuta, salida, kmTot, enLaWeb){
   try {
@@ -676,78 +677,152 @@ function csv(){
   a.download = 'presupuesto-africa-2027.csv'; document.body.appendChild(a); a.click(); a.remove();
 }
 
-// ------------------------------------------------------------------ viajes guardados
-// Se guardan en este navegador (localStorage) y se pueden pasar a otro
-// dispositivo con «Descargar mis viajes» / «Importar».
+// ------------------------------------------------------------------ Mis viajes
+// Igual que en el Planificador: siempre hay un viaje abierto. Si tiene nombre, está en «Mis viajes»
+// y cada cambio se guarda solo en él; si no, es un borrador que solo vive en esta página.
+// Nuevo, Duplicar y Abrir guardan antes el abierto. Se pasan a otro dispositivo con «Descargar copia».
 const VKEY = 'a27-viajes-v1', VCUR = 'a27-viaje-actual';
-const ORIGINAL = '__original__';
 function leerViajes(){ try { return JSON.parse(localStorage.getItem(VKEY) || '{}') || {}; } catch(e) { return {}; } }
-function escribirViajes(v){ try { localStorage.setItem(VKEY, JSON.stringify(v)); return true; } catch(e) { return false; } }
-function viajeActual(){ try { return localStorage.getItem(VCUR) || ''; } catch(e) { return ''; } }
+function escribirViajes(v){ try { localStorage.setItem(VKEY, JSON.stringify(v)); return true; } catch(e) { aviso('No se ha podido guardar: este navegador no deja guardar más datos (¿modo privado o memoria llena?).'); return false; } }
+function viajeActual(){ try { const n = localStorage.getItem(VCUR) || ''; return n && leerViajes()[n] ? n : ''; } catch(e) { return ''; } }
 function marcarActual(n){ try { if (n) localStorage.setItem(VCUR, n); else localStorage.removeItem(VCUR); } catch(e) {} }
-function resumenViaje(r){ return r ? `${num(r.km)} km · ${num(r.dias)} días · ${eur(r.total)}` : ''; }
+function resumenViaje(r){ return r ? `${num(r.km)} km · ${num(r.dias)} días · ${eur(r.total)}` : 'sin calcular'; }
+const limpiaNombre = n => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+function nombreLibre(base, V){ V = V || leerViajes(); base = limpiaNombre(base) || 'Viaje nuevo'; if (!V[base]) return base;
+  for (let i = 2; ; i++) { const n = limpiaNombre(base.replace(/ \(\d+\)$/, '')).slice(0, 54) + ` (${i})`; if (!V[n]) return n; } }
+const resumenR = () => { const R = window.__A27_BUDGET_RESULT; return R ? {km: Math.round(R.kmTot), dias: R.dias, total: Math.round(R.total)} : null; };
+let T_AUTO = null, ULT_GUARDADO = null, FORM = null;
+function autoGuardar(){
+  const n = viajeActual(); if (!n) return;
+  const V = leerViajes(); if (JSON.stringify(V[n].S) === JSON.stringify(S)) return;
+  V[n] = {S: JSON.parse(JSON.stringify(S)), fecha: new Date().toISOString(), r: resumenR() || V[n].r};
+  if (escribirViajes(V)) { ULT_GUARDADO = new Date(); const g = $('viaje-est'); if (g) g.textContent = '✓ guardado a las ' + ULT_GUARDADO.toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'}); }
+}
+function programarAuto(){ clearTimeout(T_AUTO); T_AUTO = setTimeout(autoGuardar, 700); }
+function guardarYa(){ clearTimeout(T_AUTO); autoGuardar(); }
+// Borrador sin nombre con cambios: avisar antes de perderlo
+function puedeDejarBorrador(){
+  if (viajeActual() || !Object.keys(S).length) return true;
+  return confirm('El viaje abierto no tiene nombre y no está en «Mis viajes»: si sigues, sus cambios se pierden.\n\nPara conservarlo, cancela y ponle nombre con «Guardar».');
+}
+// Deshacer / rehacer: una foto del estado tras cada pausa de cambios (hasta 60 pasos por viaje)
+const HMAX = 60; let HIST = [], REH = [], FOTO = null, T_HIST = null;
+function registrar(){ const f = JSON.stringify(S); if (FOTO === null) { FOTO = f; return; } if (f === FOTO) return;
+  HIST.push(FOTO); if (HIST.length > HMAX) HIST.shift(); REH = []; FOTO = f; pintarHist(); }
+function programarHist(){ clearTimeout(T_HIST); T_HIST = setTimeout(registrar, 600); }
+function reiniciarHist(){ clearTimeout(T_HIST); HIST = []; REH = []; FOTO = JSON.stringify(S); pintarHist(); }
+function volverA(f){ clearTimeout(T_HIST); FOTO = f; aplicarEstado(JSON.parse(f), true); pintarHist(); }
+function deshacer(){ clearTimeout(T_HIST); registrar(); if (!HIST.length) { aviso('No hay nada que deshacer.'); return; } REH.push(FOTO); volverA(HIST.pop()); aviso('Cambio deshecho.' + (HIST.length ? ` Puedes deshacer ${HIST.length} más.` : '')); }
+function rehacer(){ if (!REH.length) { aviso('No hay nada que rehacer.'); return; } HIST.push(FOTO); volverA(REH.pop()); aviso('Cambio rehecho.'); }
+function pintarHist(){ const d = $('viaje-deshacer'), r = $('viaje-rehacer'); if (!d || !r) return;
+  d.disabled = !HIST.length; r.disabled = !REH.length;
+  d.title = HIST.length ? `Deshacer el último cambio del viaje (${HIST.length} paso${HIST.length === 1 ? '' : 's'} en memoria). Atajo: ⌘Z / Ctrl+Z` : 'No hay cambios que deshacer';
+  r.title = REH.length ? `Rehacer lo último que has deshecho (${REH.length} paso${REH.length === 1 ? '' : 's'}). Atajo: ⇧⌘Z / Ctrl+Y` : 'No hay nada que rehacer'; }
+function aplicarEstado(nuevo, sinHist){
+  S = JSON.parse(JSON.stringify(nuevo || {})); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {}
+  ['bud-itin','bud-comb','bud-visados','bud-tasas','ruta-add','bud-precios','bud-ferry-sel','bud-fer-ida','bud-fer-vuelta'].forEach(id => { if ($(id)) $(id).__h = null; });
+  paintStatic(); compute(); programarAuto(); if (!sinHist) reiniciarHist();
+}
+// Estado inicial de un viaje nuevo: los precios y ajustes del abierto, con la ruta vacía o la planificada
+function estadoNuevo(base){
+  const s = {}; Object.keys(S).forEach(k => { if (!k.startsWith('ruta.') || RUTA_CFG.includes(k)) s[k] = JSON.parse(JSON.stringify(S[k])); });
+  if (base === 'vacio') { s['ruta.sel'] = []; s['ruta.orden'] = []; s['ruta.evitar'] = []; }
+  return s;
+}
+const FORMS = {
+  guardar:   {ok: 'Guardar',   ph: 'Nombre para este viaje (p. ej. Túnez – Tinduf)', tt: 'Guarda el viaje abierto en «Mis viajes» con este nombre. A partir de ahí, cada cambio se guarda solo.'},
+  nuevo:     {ok: 'Crear',     ph: 'Nombre del viaje nuevo (opcional)', tt: 'Crea un viaje nuevo con este nombre y lo abre. Conserva tus precios y ajustes; la ruta empieza vacía o como la planificada, según elijas. El viaje que tenías abierto se queda guardado tal como estaba.'},
+  duplicar:  {ok: 'Duplicar',  ph: 'Nombre de la copia', tt: 'Hace una copia del viaje abierto con este nombre y pasa a trabajar en la copia. El original no cambia: sirve para comparar variantes.'},
+  renombrar: {ok: 'Renombrar', ph: 'Nombre nuevo', tt: 'Cambia el nombre del viaje abierto. No crea ninguna copia.'},
+};
+function abrirForm(modo){ FORM = modo; paintViajes(); const i = $('viaje-nombre'), cur = viajeActual();
+  i.value = modo === 'duplicar' ? nombreLibre(cur + ' (copia)') : modo === 'renombrar' ? cur : ''; i.focus(); i.select(); }
+function enviarForm(){
+  const cur = viajeActual(), modo = FORM || (cur ? null : 'guardar'); if (!modo) return;
+  const V = leerViajes(); let n = limpiaNombre($('viaje-nombre').value);
+  if (modo === 'nuevo') {
+    guardarYa(); if (!puedeDejarBorrador()) return;
+    n = nombreLibre(n || 'Viaje nuevo', V); const s = estadoNuevo($('viaje-base').value);
+    V[n] = {S: s, fecha: new Date().toISOString(), r: null}; if (!escribirViajes(V)) return;
+    marcarActual(n); FORM = null; ULT_GUARDADO = null; aplicarEstado(s); paintViajes();
+    aviso(`Viaje <strong>${escH(n)}</strong> creado${$('viaje-base').value === 'vacio' ? ' con la ruta vacía: toca países en el mapa o usa «Añadir un país»' : ' con la ruta planificada'}.`); return;
+  }
+  if (!n) { aviso('Escribe un nombre.'); $('viaje-nombre').focus(); return; }
+  if (modo === 'renombrar') {
+    if (n === cur) { FORM = null; paintViajes(); return; }
+    if (V[n]) { aviso(`Ya hay un viaje llamado <strong>${escH(n)}</strong>. Elige otro nombre.`); return; }
+    guardarYa(); const e = V[cur]; delete V[cur]; V[n] = {S: JSON.parse(JSON.stringify(S)), fecha: new Date().toISOString(), r: (e && e.r) || resumenR()};
+    if (!escribirViajes(V)) return; marcarActual(n); FORM = null; compute(); paintViajes(); aviso(`<strong>${escH(cur)}</strong> se llama ahora <strong>${escH(n)}</strong>.`); return;
+  }
+  // guardar (borrador sin nombre) o duplicar: las dos dejan abierto el viaje nuevo
+  if (V[n]) { aviso(`Ya hay un viaje llamado <strong>${escH(n)}</strong>. Elige otro nombre o ábrelo desde la lista.`); return; }
+  if (modo === 'duplicar') guardarYa();
+  V[n] = {S: JSON.parse(JSON.stringify(S)), fecha: new Date().toISOString(), r: resumenR()}; if (!escribirViajes(V)) return;
+  marcarActual(n); FORM = null; ULT_GUARDADO = null; compute(); paintViajes();
+  aviso(modo === 'duplicar' ? `Copia <strong>${escH(n)}</strong> creada: ahora trabajas en ella. <strong>${escH(cur)}</strong> queda como estaba.` : `Viaje <strong>${escH(n)}</strong> guardado. Desde ahora cada cambio se guarda solo.`);
+}
 function paintViajes(){
   const sel = $('viaje-sel'); if (!sel) return;
-  const V = leerViajes(), cur = viajeActual();
+  const V = leerViajes(), cur = viajeActual(), prev = sel.value;
+  const fch = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-ES', {day: 'numeric', month: 'short'}); };
   const nombres = Object.keys(V).sort((a, b) => (V[b].fecha || '').localeCompare(V[a].fecha || ''));
-  sel.innerHTML = `<option value="${ORIGINAL}">Ruta planificada (valores iniciales)</option>`
-    + nombres.map(n => `<option value="${escH(n)}" ${n === cur ? 'selected' : ''}>${escH(n)} — ${resumenViaje(V[n].r)}</option>`).join('');
-  estadoViaje();
+  sel.innerHTML = nombres.length ? nombres.map(n => `<option value="${escH(n)}">${n === cur ? '● ' : ''}${escH(n)} — ${resumenViaje(V[n].r)}${V[n].fecha ? ' · ' + fch(V[n].fecha) : ''}</option>`).join('')
+    : '<option value="">Aún no hay viajes guardados</option>';
+  sel.disabled = !nombres.length;
+  sel.value = nombres.includes(prev) ? prev : (cur || nombres[0] || '');
+  const elegido = sel.value, esAbierto = !!elegido && elegido === cur;
+  $('viaje-cargar').disabled = !elegido || esAbierto;
+  $('viaje-cargar').title = !elegido ? 'No hay viajes guardados' : esAbierto ? 'Este es el viaje que ya tienes abierto' : `Abre «${elegido}». El viaje abierto ahora se queda guardado tal como está.`;
+  $('viaje-borrar').disabled = !elegido;
+  $('viaje-borrar').title = elegido ? `Borra «${elegido}» de «Mis viajes» para siempre (en este navegador)${esAbierto ? '. Es el que tienes abierto: la página se queda con la ruta planificada, sin guardar' : ''}` : 'No hay viajes guardados';
+  const cambios = Object.keys(S).length > 0;
+  $('viaje-act').innerHTML = cur
+    ? `<span class="lbl">Viaje abierto</span><b>${escH(cur)}</b><small>Cada cambio se guarda solo en «Mis viajes». <span id="viaje-est" style="color:#2E7D32">${ULT_GUARDADO ? '✓ guardado a las ' + ULT_GUARDADO.toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'}) : ''}</span></small>`
+    : `<span class="lbl">Viaje abierto</span><b>Sin nombre</b><small>${cambios ? '<strong style="color:#B43A3A">No está en «Mis viajes».</strong> Ponle nombre y pulsa «Guardar» para no perderlo.' : 'La ruta planificada, sin cambios. Ponle nombre para guardarla, crea un viaje nuevo o abre uno de la lista.'}</small>`;
+  $('viaje-act').classList.toggle('borrador', !cur && cambios);
+  $('viaje-copia').disabled = !cur; $('viaje-renom').disabled = !cur;
+  $('viaje-copia').title = cur ? 'Hace una copia del viaje abierto con otro nombre y pasa a trabajar en la copia. Útil para comparar variantes sin tocar el original.' : 'Guarda antes el viaje con un nombre';
+  $('viaje-renom').title = cur ? 'Cambia el nombre del viaje abierto' : 'Guarda antes el viaje con un nombre';
+  const modo = FORM || (cur ? null : 'guardar'), f = FORMS[modo];
+  $('viaje-form').hidden = !modo; $('viaje-base').hidden = modo !== 'nuevo'; $('viaje-cancel').hidden = !FORM;
+  if (f) { $('viaje-nombre').placeholder = f.ph; $('viaje-nombre').title = f.tt; $('viaje-ok').textContent = f.ok; $('viaje-ok').title = f.tt; }
 }
-function estadoViaje(){
-  try { const r = JSON.parse(localStorage.getItem(RKEY) || 'null'); if (r && r.nombre !== nombreViaje()) { r.nombre = nombreViaje(); localStorage.setItem(RKEY, JSON.stringify(r)); } } catch(e) {}
-  const el = $('viaje-actual'); if (!el) return;
-  const V = leerViajes(), cur = viajeActual();
-  if (!cur || !V[cur]) { el.textContent = Object.keys(S).length ? 'Configuración sin guardar.' : 'Ruta planificada, sin cambios.'; return; }
-  const igual = JSON.stringify(V[cur].S) === JSON.stringify(S);
-  el.innerHTML = `Viaje actual: <strong>${escH(cur)}</strong>${igual ? '' : ' · <em>con cambios sin guardar</em>'}`;
-  if (!$('viaje-nombre').value) $('viaje-nombre').value = cur;
-}
-function aplicarEstado(nuevo){
-  S = JSON.parse(JSON.stringify(nuevo || {})); save();
-  ['bud-itin','bud-comb','bud-visados','bud-tasas','ruta-add','bud-precios','bud-ferry-sel','bud-fer-ida','bud-fer-vuelta'].forEach(id => { if ($(id)) $(id).__h = null; });
-  paintStatic(); compute();
-}
-function guardarViaje(){
-  const n = ($('viaje-nombre').value || '').trim() || ('Viaje ' + new Date().toLocaleDateString('es-ES'));
-  const V = leerViajes(), existia = n in V, R = window.__A27_BUDGET_RESULT;
-  V[n] = {S: JSON.parse(JSON.stringify(S)), fecha: new Date().toISOString(), r: R ? {km: Math.round(R.kmTot), dias: R.dias, total: Math.round(R.total)} : null};
-  if (!escribirViajes(V)) { aviso('No se ha podido guardar: este navegador no deja guardar datos (¿modo privado?).'); return; }
-  marcarActual(n); $('viaje-nombre').value = n; paintViajes();
-  aviso(`${existia ? 'Actualizado' : 'Guardado'} el viaje <strong>${escH(n)}</strong>.`);
-}
+function estadoViaje(){ paintViajes(); }
 function cargarViaje(){
-  const n = $('viaje-sel').value;
-  if (n === ORIGINAL) { marcarActual(''); $('viaje-nombre').value = ''; aplicarEstado({}); paintViajes(); aviso('Cargada la ruta planificada con los valores iniciales.'); return; }
-  const V = leerViajes(); if (!V[n]) return;
-  marcarActual(n); $('viaje-nombre').value = n; aplicarEstado(V[n].S); paintViajes();
-  aviso(`Cargado el viaje <strong>${escH(n)}</strong>.`);
+  const n = $('viaje-sel').value, V = leerViajes(); if (!V[n] || n === viajeActual()) return;
+  guardarYa(); if (!puedeDejarBorrador()) return;
+  marcarActual(n); FORM = null; ULT_GUARDADO = null; aplicarEstado(V[n].S); paintViajes();
+  aviso(`Viaje <strong>${escH(n)}</strong> abierto. Los cambios se guardan solos en él.`);
 }
 function borrarViaje(){
-  const n = $('viaje-sel').value, V = leerViajes();
-  if (n === ORIGINAL || !V[n]) { aviso('La ruta planificada no se puede borrar.'); return; }
-  const b = $('viaje-borrar');
-  if (b.dataset.confirmar !== n) { b.dataset.confirmar = n; b.textContent = '¿Borrar «' + n + '»? Toca otra vez'; setTimeout(() => { b.dataset.confirmar = ''; b.textContent = 'Borrar'; }, 5000); return; }
-  delete V[n]; escribirViajes(V); if (viajeActual() === n) marcarActual('');
-  b.dataset.confirmar = ''; b.textContent = 'Borrar'; paintViajes(); aviso(`Borrado el viaje <strong>${escH(n)}</strong>.`);
+  const n = $('viaje-sel').value, V = leerViajes(); if (!V[n]) return;
+  const abierto = n === viajeActual();
+  if (!confirm(`¿Borrar «${n}» de «Mis viajes»? No se puede deshacer${abierto ? '.\n\nEs el viaje que tienes abierto: la página se quedará con la ruta planificada, sin guardar.' : '.'}\n\n(Si quieres una copia de seguridad, cancela y pulsa antes «Descargar copia».)`)) return;
+  clearTimeout(T_AUTO); delete V[n]; if (!escribirViajes(V)) return;
+  if (abierto) { marcarActual(''); ULT_GUARDADO = null; aplicarEstado({}); }
+  paintViajes(); aviso(`Borrado el viaje <strong>${escH(n)}</strong>.`);
 }
 function exportarViajes(){
-  const V = leerViajes();
+  guardarYa(); const V = leerViajes();
   if (!Object.keys(V).length) { aviso('Todavía no hay viajes guardados.'); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify({tipo: 'africa2027-viajes', version: 1, viajes: V}, null, 1)], {type: 'application/json'}));
-  a.download = 'viajes-africa-2027.json'; document.body.appendChild(a); a.click(); a.remove();
+  a.download = 'viajes-clasico-africa-2027-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove();
 }
 function importarViajes(file){
   const rd = new FileReader();
   rd.onload = () => {
     try {
       const d = JSON.parse(rd.result), nuevos = d && d.viajes;
-      if (!nuevos || typeof nuevos !== 'object') throw new Error('formato');
-      const V = leerViajes(); let n = 0;
-      Object.entries(nuevos).forEach(([k, v]) => { if (v && v.S) { V[k] = v; n++; } });
-      escribirViajes(V); paintViajes(); aviso(`Importados ${n} viajes.`);
-    } catch(e) { aviso('Ese archivo no es una copia de viajes de esta app.'); }
+      if (!nuevos || typeof nuevos !== 'object' || d.app === 'a27-planificador-puntos') throw new Error('formato');
+      // Nunca pisa un viaje que ya existe: si el nombre coincide y el contenido no, entra como «Nombre (2)»
+      const V = leerViajes(); let n = 0, iguales = 0;
+      Object.entries(nuevos).forEach(([k, v]) => { if (!v || !v.S) return; const base = limpiaNombre(k) || 'Viaje importado';
+        if (V[base] && JSON.stringify(V[base].S) === JSON.stringify(v.S)) { iguales++; return; }
+        V[nombreLibre(base, V)] = v; n++; });
+      if (!escribirViajes(V)) return; paintViajes();
+      aviso(`Importado${n === 1 ? '' : 's'} ${n} viaje${n === 1 ? '' : 's'}${iguales ? ` (${iguales} ya estaba${iguales === 1 ? '' : 'n'} igual)` : ''}. Ábrelos desde la lista.`);
+    } catch(e) { aviso('Ese archivo no es una copia de viajes del Planificador clásico (las del Planificador se importan allí).'); }
   };
   rd.readAsText(file);
 }
@@ -791,17 +866,31 @@ document.addEventListener('click', e => {
   if (j < 0 || j >= o.length) return;
   [o[i], o[j]] = [o[j], o[i]]; S['ruta.orden'] = o; S['ruta.sel'] = [...selSet()]; save(); compute();
 });
-paintStatic(); compute(); paintViajes();
-$('viaje-guardar').addEventListener('click', guardarViaje);
+paintStatic(); compute(); paintViajes(); reiniciarHist();
+$('viaje-form').addEventListener('submit', e => { e.preventDefault(); enviarForm(); });
+$('viaje-cancel').addEventListener('click', () => { FORM = null; paintViajes(); });
+$('viaje-nombre').addEventListener('keydown', e => { if (e.key === 'Escape' && FORM) { FORM = null; paintViajes(); } });
+$('viaje-nuevo').addEventListener('click', () => abrirForm('nuevo'));
+$('viaje-copia').addEventListener('click', () => abrirForm('duplicar'));
+$('viaje-renom').addEventListener('click', () => abrirForm('renombrar'));
+$('viaje-sel').addEventListener('change', paintViajes);
 $('viaje-cargar').addEventListener('click', cargarViaje);
 $('viaje-borrar').addEventListener('click', borrarViaje);
 $('viaje-exportar').addEventListener('click', exportarViajes);
 $('viaje-importar').addEventListener('change', e => { if (e.target.files[0]) importarViajes(e.target.files[0]); e.target.value = ''; });
-$('viaje-nombre').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); guardarViaje(); } });
+$('viaje-deshacer').addEventListener('click', deshacer);
+$('viaje-rehacer').addEventListener('click', rehacer);
+document.addEventListener('keydown', e => { if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  const tg = e.target; if (tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName))) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); deshacer(); } else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); rehacer(); } });
+window.addEventListener('pagehide', guardarYa);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarYa(); });
+window.addEventListener('storage', e => { if (e.key === VKEY || e.key === VCUR) paintViajes(); });
 $('ruta-plan').addEventListener('click', () => { Object.keys(S).filter(k => k.startsWith('ruta.') && !RUTA_CFG.includes(k)).forEach(k => delete S[k]); save(); aviso('Vuelta a la ruta de la planificación.'); compute(); });
 $('ruta-opt').addEventListener('click', () => { const R = window.__A27_BUDGET_RESULT.ruta; S['ruta.orden'] = optimizar(R.o, R.DD); S['ruta.sel'] = [...R.sel]; save(); compute(); });
 $('ruta-none').addEventListener('click', () => { S['ruta.sel'] = []; S['ruta.orden'] = []; S['ruta.evitar'] = []; save(); aviso('Ruta vacía: toca países en el mapa o usa «Añadir un país».'); compute(); });
-$('bud-reset').addEventListener('click', () => { marcarActual(''); S = {}; save(); ['bud-itin','bud-comb','bud-visados','bud-tasas','ruta-add','bud-precios'].forEach(id => { $(id).__h = null; }); paintStatic(); compute(); });
+$('bud-reset').addEventListener('click', () => { if (!confirm('¿Volver a la ruta planificada y a todos los precios, vehículos y gastos iniciales en este viaje? Puedes deshacerlo con «Deshacer».')) return; S = {}; save(); ['bud-itin','bud-comb','bud-visados','bud-tasas','ruta-add','bud-precios'].forEach(id => { $(id).__h = null; }); paintStatic(); compute(); });
 $('bud-csv').addEventListener('click', csv);
 $('bud-xlsx').addEventListener('click', () => {
   if (typeof window.a27PresupuestoXlsx !== 'function') return;

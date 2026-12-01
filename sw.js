@@ -1,8 +1,8 @@
-const VERSION = 'a27-20261201-1955';
+const VERSION = 'a27-20261201-1958';
 const PRECACHE = {
 "./cpd/": "09638ee451",
 "./documentacion/": "520eaa9afc",
-"./": "5af0ba08f3",
+"./": "76883919a6",
 "./mapa/": "1a7e1bae3e",
 "./paises/angola/historia/": "ad0e5f3409",
 "./paises/angola/": "9d5ec593cf",
@@ -115,7 +115,7 @@ const PRECACHE = {
 "./paises/zimbabue/historia/": "42cfbbefb2",
 "./paises/zimbabue/": "1e0ae7cd94",
 "./perro/": "140bded05b",
-"./planificador-clasico/": "0574527c99",
+"./planificador-clasico/": "855af42cf1",
 "./planificador-puntos/": "cd0f238d11",
 "./planificador/": "7960449592",
 "./presupuesto/": "f505d943bd",
@@ -134,7 +134,7 @@ const PRECACHE = {
 "./assets/js/planificador-puntos.js?v=810381743a": "810381743a",
 "./assets/js/planificador-puntos.json": "be9516f90a",
 "./assets/js/presupuesto-xlsx.js?v=1f6e937048": "1f6e937048",
-"./assets/js/presupuesto.js?v=5ae41123c1": "5ae41123c1",
+"./assets/js/presupuesto.js?v=711fc01c36": "711fc01c36",
 "./assets/js/viaje.js?v=14612cf4a2": "14612cf4a2",
 "./assets/js/visamap.js?v=1ba5c52726": "1ba5c52726",
 "./assets/vendor/Sortable.min.js": "18a2566c3d",
