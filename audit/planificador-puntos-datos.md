@@ -4,7 +4,7 @@ Generado por `tools/gen/planificador_puntos.py` en cada reconstrucción. No se e
 si algo está mal, se corrige en la ficha del país (tiempo, perro o punto de frontera).
 
 - Puntos de interés: 1318; tiempo leído directamente en 1307, con criterio en 11.
-- Puestos fronterizos terrestres: 191; emparejados con seguridad 174, a revisar 26. Puertos y aeropuertos: 56 (no unen dos países por carretera).
+- Puestos fronterizos terrestres: 191; emparejados con seguridad 182, a revisar 19. Puertos y aeropuertos: 56 (no unen dos países por carretera).
 - Perro: si 95, condiciones 565, no 528, sin_dato 130.
 
 ## Tiempos leídos con criterio
@@ -30,28 +30,21 @@ si algo está mal, se corrige en la ficha del país (tiempo, perro o punto de fr
 | País | Punto | Une con | km al otro país | km al propio | Estado | Oficial |
 | --- | --- | --- | --- | --- | --- | --- |
 | argelia | Tamanrasset (base del Hoggar y puerta del sur) | — | None | 0.0 | abierta | sí |
-| burkina-faso | Paso fronterizo de Kantchari (Níger – Burkina Faso) | niger | 30.1 | 0.0 | abierta | sí |
-| chad | Paso fronterizo de Adré (Sudán) — CERRADO | sudan | 7.9 | 0.0 | cerrada | sí |
+| chad | Paso fronterizo de Adré (Sudán) — CERRADO | sudan | 2.0 | 0.0 | cerrada | sí |
 | chad | Macizo del Enedi (Patrimonio Mundial UNESCO, 2016) | — | None | 0.0 | abierta | sí |
-| egipto | Paso fronterizo de Taba (Egipto-Israel) | — | None | 0.0 | abierta | sí |
-| egipto | Paso fronterizo de El Salloum (Egipto-Libia) | libia | 0.0 | 6.1 | cerrada | sí |
-| eritrea | Teseney (paso hacia Kassala, Sudán) | sudan | 26.4 | 0.0 | revisar | sí |
-| etiopia | Paso fronterizo de Togochale / Tog Wajaale (Somalilandia) | — | None | 7.9 | abierta | sí |
-| guinea | Frontera · Senegal — Sambaïlo / Koundara (Kalifourou) | senegal | 0.1 | 0.0 | abierta | no |
-| guinea | Frontera · Costa de Marfil — N'Zo / Gbapleu (sentido Guinea → Danané) | costa-de-marfil | 0.0 | 8.9 | revisar | sí |
-| libia | Paso fronterizo de Sallum–Amsaad (Egipto–Libia) | egipto | 10.9 | 0.0 | cerrada | sí |
-| mauritania | Aïn Bentili — puesto militar y tienda | sahara-occidental | 1.9 | 0.0 | abierta | no |
-| mauritania | Aduana de Zuérat — trámite del vehículo tras entrar desde Argelia | argelia | 647.9 | 0.0 | abierta | sí |
-| niger | Puesto fronterizo de Assamakka (Argelia) | argelia | 31.1 | 0.0 | abierta | sí |
-| niger | Paso de Gaya - Malanville (Benín) | benin | 9.4 | 0.0 | cerrada | sí |
-| sahara-occidental | Límite con Marruecos · Tarfaya → Tah: sin frontera internacional | marruecos | 11.3 | 30.3 | abierta | sí |
+| egipto | Paso fronterizo de Taba (Egipto-Israel) | — | None | 1.1 | abierta | sí |
+| egipto | Paso fronterizo de El Salloum (Egipto-Libia) | libia | 2.3 | 0.0 | cerrada | sí |
+| eritrea | Teseney (paso hacia Kassala, Sudán) | sudan | 20.8 | 0.0 | revisar | sí |
+| guinea | Frontera · Senegal — Sambaïlo / Koundara (Kalifourou) | senegal | 7.2 | 0.0 | abierta | no |
+| guinea | Frontera · Costa de Marfil — N'Zo / Gbapleu (sentido Guinea → Danané) | costa-de-marfil | 2.0 | 0.0 | revisar | sí |
+| libia | Paso fronterizo de Sallum–Amsaad (Egipto–Libia) | egipto | 2.5 | 0.0 | cerrada | sí |
+| mauritania | Aïn Bentili — puesto militar y tienda | sahara-occidental | 13.2 | 0.0 | abierta | no |
+| mauritania | Aduana de Zuérat — trámite del vehículo tras entrar desde Argelia | argelia | 637.7 | 0.0 | abierta | sí |
+| niger | Paso de Gaya - Malanville (Benín) | benin | 3.0 | 0.0 | cerrada | sí |
+| sahara-occidental | Límite con Marruecos · Tarfaya → Tah: sin frontera internacional | marruecos | 0.0 | 30.3 | abierta | sí |
 | sahara-occidental | Enlace norte con Marruecos · Smara → Tan-Tan o El Aaiún → Tarfaya | marruecos | 102.7 | 0.0 | abierta | sí |
-| senegal | Paso fronterizo Kalifourou — frontera con Guinea | guinea | 37.3 | 0.0 | abierta | sí |
-| senegal | Sambaïlo (Koundara) — primeros controles guineanos tras Kalifourou | guinea | 0.0 | 0.1 | abierta | no |
+| senegal | Paso fronterizo Kalifourou — frontera con Guinea | guinea | 28.3 | 0.0 | abierta | sí |
+| senegal | Sambaïlo (Koundara) — primeros controles guineanos tras Kalifourou | guinea | 0.0 | 7.2 | abierta | no |
 | seychelles | Port Victoria (puerto de entrada marítimo e Inter Island Quay) | — | None | None | abierta | sí |
-| sierra-leona | Frontera · Salida alternativa noreste — Kabala / Faranah (hacia la Alta Guinea) | guinea | 30.6 | 0.0 | abierta | sí |
-| somalia | Paso fronterizo de Tog Wajaale (Etiopía–Somalilandia) | etiopia | 7.9 | 478.5 | abierta | sí |
-| somalia | Paso fronterizo de Loyada (Yibuti–Somalilandia) | yibuti | 10.9 | 620.2 | abierta | sí |
-| sudan | Paso de Argeen / Arqin (Egipto) | egipto | 0.4 | 0.0 | cerrada | sí |
+| sudan | Paso de Argeen / Arqin (Egipto) | egipto | 0.0 | 0.3 | cerrada | sí |
 | sudan-del-sur | Parque Nacional de Badingilo (Patrimonio Mundial de la UNESCO) | — | None | 0.0 | abierta | sí |
-| yibuti | Paso fronterizo de Loyada (Yibuti → Somalilandia) | somalia | 620.2 | 10.9 | abierta | sí |

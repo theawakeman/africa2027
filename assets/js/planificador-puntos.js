@@ -474,7 +474,8 @@ function calcular0(){
   tramos.forEach((t, i) => { let j = i + 1; while (j < seq.length && seq[j].tipo !== 'punto') j++;
     t.dest = j < seq.length ? seq[j].p.id : '@puerto';
     // El tramo final al ferry va «de paso» si la vuelta es automática, salvo que se cambie a mano
-    t.paso = t.dest === '@puerto' ? (S.paso['@puerto'] != null ? !!S.paso['@puerto'] : autoVuelta) : !!S.paso[t.dest];
+    // El último tramo al ferry no tiene paradas: por defecto es de paso (se puede cambiar a visita)
+    t.paso = t.dest === '@puerto' ? (S.paso['@puerto'] != null ? !!S.paso['@puerto'] : true) : !!S.paso[t.dest];
     t.kmd = t.kmdNat = t.paso ? kmdiaT : kmdia; });
   // Tiempo al volante escrito a mano para un tramo (p. ej. un día de tirón): reparte esos días
   // entre las piezas del tramo según sus km, en lugar de km ÷ km/día.
@@ -502,16 +503,30 @@ function calcular0(){
       kmPais[s] = (kmPais[s] || 0) + k;
       reloj += k / t.kmd; conduce[s] = (conduce[s] || 0) + k / t.kmd;
       const recta = !t.real || !!t.rodeo;
-      if (runs.length && runs[runs.length - 1].s === s) { runs[runs.length - 1].km += k; runs[runs.length - 1].t1 = reloj; }
-      else runs.push({s, km: k, recta, t0: reloj - k / t.kmd, t1: reloj, puntos: []});   // recta: se entró por un tramo provisional
+      if (runs.length && runs[runs.length - 1].s === s) { const u = runs[runs.length - 1]; u.km += k; u.t1 = reloj; u.pos1 = m; }
+      else runs.push({s, km: k, recta, t0: reloj - k / t.kmd, t1: reloj, puntos: [], pos0: m, pos1: m});   // recta: se entró por un tramo provisional
     }
     // La estancia en un punto cuenta en el país donde está
     if (t.b.tipo === 'punto') { reloj += diasDe(t.b.p); const u = runs[runs.length - 1]; if (u) { u.t1 = reloj; u.puntos.push(t.b.p); } }
   });
-  // Un roce de menos de 10 km con otro país (carretera pegada a la frontera) no cuenta como entrada
-  // (hasta 25 km y sin paradas: carreteras que siguen la frontera, como la del río Senegal o la península de Nuadibú)
-  for (let i = runs.length - 2; i > 0; i--) if (runs[i].km < 25 && !runs[i].puntos.length && runs[i - 1].s === runs[i + 1].s) {
-    const a = runs[i - 1]; a.km += runs[i].km + runs[i + 1].km; a.t1 = runs[i + 1].t1; a.puntos = a.puntos.concat(runs[i].puntos, runs[i + 1].puntos); runs.splice(i, 2); }
+  // Roces con la frontera: una carretera pegada a la raya (el río Senegal, la de Choum, la N12 junto a Argelia)
+  // o un dibujo de país que no coincide al metro con la realidad hacen «salir» y «volver» sin pasar ninguna aduana.
+  // Una salida sin paradas a otro país y vuelta al mismo no es una estancia salvo que entre y salga junto a un
+  // puesto fronterizo oficial de ese par de países (la Transgambiana sí lo es). Lo que se quita se suma al país del que no se sale.
+  const junto = (x, y, q) => q && (FRPAR[x < y ? x + '|' + y : y + '|' + x] || []).some(f => hav([f.lat, f.lon], q) < 20)
+    || seq.some(w => w.tipo === 'frontera' && w.pos && hav(w.pos, q) < 20);
+  const roce = (a, r) => !r.puntos.length && (r.km < 3 || (r.km < 80 && !(junto(a.s, r.s, r.pos0) && junto(r.s, a.s, r.pos1))));
+  for (let cambio = true; cambio;) { cambio = false;
+    for (let i = 1; i < runs.length - 1; i++) if (runs[i - 1].s === runs[i + 1].s && roce(runs[i - 1], runs[i])) {
+      const a = runs[i - 1], c = runs[i + 1];
+      kmPais[runs[i].s] -= runs[i].km; kmPais[a.s] += runs[i].km;
+      const dt = runs[i].t1 - runs[i].t0; conduce[runs[i].s] = (conduce[runs[i].s] || 0) - dt; conduce[a.s] = (conduce[a.s] || 0) + dt;
+      a.km += runs[i].km + c.km; a.t1 = c.t1; a.pos1 = c.pos1; a.puntos = a.puntos.concat(runs[i].puntos, c.puntos); runs.splice(i, 2); cambio = true; break; } }
+  // Un roce al empezar o acabar un tramo (el primer o el último trozo en otro país, sin paradas) tampoco
+  const ult = runs[runs.length - 1], pen = runs[runs.length - 2];
+  if (pen && !ult.puntos.length && ult.km < 3) { kmPais[ult.s] -= ult.km; kmPais[pen.s] += ult.km; pen.km += ult.km; pen.t1 = ult.t1; runs.pop(); }
+  Object.keys(kmPais).forEach(s => { if (kmPais[s] < 0.5) delete kmPais[s]; });
+  Object.keys(conduce).forEach(s => { if (conduce[s] < 0.005) delete conduce[s]; });
   const orden = runs.map(x => x.s);
   const entradas = {}; orden.forEach(s => { entradas[s] = (entradas[s] || 0) + 1; });
   const act = new Set(S.paises.concat(conVuelta ? [FI.f.pais, FV.f.pais] : [FI.f.pais]));
@@ -598,26 +613,45 @@ function presupuesto(R){
       entradas: R.entradas[r.s] || 1}); });
   const e2 = R.conVuelta ? eu('vuelta', R.FV.f) : null; if (e2) filas.push(e2);
   const litros = filas.reduce((t, f) => t + f.km, 0);   // km totales (cada vehículo los hace todos)
-  // Visados y tasas (por entrada)
+  // Estancias con fechas: visados y permisos del vehículo según cuánto duran y si valen para volver a entrar
+  // (Marruecos con el Sáhara y Angola con Cabinda cuentan juntos: mismo sello y misma aduana)
+  const EST = A27Est.estancias(R.runs), yearOf = d => addDays(S.salida, d).getUTCFullYear();
+  const precioVis = s => { const b = pb(s), o = b.vz && b.vz.op ? b.vz.op.find(x => x.eur != null) : null; return V('vis.' + s, b.vis != null ? b.vis : (o ? o.eur : 0)); };
+  const planV = (s, est) => A27Est.planVisado(s, pb(s).vz, est, EST, precioVis(s), yearOf);
+  const planes = {}; Object.keys(EST.por).forEach(s => { planes[s] = planV(s, EST.por[s]); });
+  const regUsados = A27Est.regionales(BUD.vreg, EST, planes, planV);
+  const dueño = {}; filas.filter(f => f.s).forEach(f => { const a = A27Est.al(f.s); if (!dueño[a] || f.s === a) dueño[a] = f.s; });
   let visPP = 0, tasas = 0;
   filas.filter(f => f.s).forEach(f => {
-    const b = pb(f.s);
-    f.visD = b.vis != null ? b.vis : 0; f.vis = V('vis.' + f.s, f.visD); f.visSin = b.vis == null; f.visTxt = b.vis_txt || ''; f.visUrl = b.vis_url || ''; f.visAviso = b.vis_aviso || '';
-    f.sinVisado = b.vis === 0 && /sin visado/i.test(b.vis_txt || '');
-    // Visados por persona: uno por estancia, salvo que se escriba otra cifra (p. ej. 1 si es de entradas múltiples)
-    f.visN = ('vis.n.' + f.s) in A && A['vis.n.' + f.s] !== '' ? V('vis.n.' + f.s, f.entradas) : f.entradas;
-    // Importación temporal (por vehículo y entrada): lo fijo + lo que cambia con o sin carnet (todo editable)
+    const b = pb(f.s), a = A27Est.al(f.s);
+    f.cuenta = dueño[a] === f.s ? null : nom(dueño[a]);   // Sáhara Occidental → «con Marruecos»
+    f.est = f.cuenta ? [] : (EST.por[a] || []);
+    f.estN = f.est.length;
+    // Sin importe en la tabla general pero con modalidades propias (p. ej. Guinea-Bisáu): se usa la primera
+    const op1 = b.vz && b.vz.op ? b.vz.op.find(o => o.eur != null) : null;
+    f.visD = b.vis != null ? b.vis : (op1 ? op1.eur : 0); f.vis = V('vis.' + f.s, f.visD); f.visSin = b.vis == null && !op1;
+    f.visTxt = b.vis == null && op1 ? (b.vz.nota || op1.n) : (b.vis_txt || ''); f.visUrl = b.vis_url || ''; f.visAviso = b.vis_aviso || '';
+    f.plan = f.cuenta ? null : planes[a];
+    f.sinVisado = (b.vis === 0 && /sin visado/i.test(b.vis_txt || '')) || !!(f.plan && f.plan.libre) || !!f.cuenta;
+    f.visDocs = f.plan ? f.plan.docs.length + (f.plan.reg || []).length : 0;
+    // Con un precio o un número escrito a mano se calcula precio × número, como antes
+    f.visManual = ('vis.' + f.s) in A || (('vis.n.' + f.s) in A && A['vis.n.' + f.s] !== '');
+    f.visN = ('vis.n.' + f.s) in A && A['vis.n.' + f.s] !== '' ? V('vis.n.' + f.s, f.visDocs) : f.visDocs;
+    f.visEur = f.sinVisado ? 0 : f.visManual ? f.vis * f.visN : (f.plan ? f.plan.eur : 0);
+    // Importación temporal: lo fijo + lo que cambia con o sin carnet (todo editable), con las reglas de cada permiso
     const im = b.im || {fija: 0, con: 0, sin: null, ok: 'si', fiab: '', fuentes: []};
     f.im = im;
     f.imFija = V('imp.fija.' + f.s, im.fija || 0); f.imCon = V('imp.con.' + f.s, im.con || 0);
     f.imSinDato = im.sin != null || ('imp.sin.' + f.s) in A; f.imSin = V('imp.sin.' + f.s, im.sin || 0);
     f.imSinV = im.sinv != null ? V('imp.sinv.' + f.s, im.sinv) : null;
     f.porEntrada = (v, con) => f.imFija + (con ? f.imCon : (v.mas8 && f.imSinV != null ? f.imSinV : f.imSin));
-    visPP += f.vis * f.visN;
+    f.partes = (v, con) => [{k: 'fija', eur: f.imFija}, con ? {k: 'con', eur: f.imCon} : (v.mas8 && f.imSinV != null ? {k: 'sinv', eur: f.imSinV} : {k: 'sin', eur: f.imSin})];
+    f.impDe = (v, con) => A27Est.importeVeh(im.reglas, f.partes(v, con), f.est, yearOf);
+    visPP += f.visEur;
   });
   const paisesF = filas.filter(f => f.s);
   // Tasas de frontera de un vehículo con o sin carnet, y total del viaje en cada caso (para comparar)
-  const tasasDe = (v, con) => paisesF.reduce((t, f) => t + f.porEntrada(v, con) * f.entradas, 0);
+  const tasasDe = (v, con) => paisesF.reduce((t, f) => t + f.impDe(v, con).eur, 0);
   tasas = veh.reduce((t, v) => t + tasasDe(v, conCPD), 0);
   const impTotal = con => veh.reduce((t, v) => t + (con ? v.cpdCoste : 0) + tasasDe(v, con), 0);
   const comparaCPD = {con: impTotal(true), sin: impTotal(false), aval: veh.reduce((t, v) => t + v.avalCPD, 0),
@@ -653,7 +687,14 @@ function presupuesto(R){
         vehiculo_dia: `× ${num(nVeh)} vehículos × ${num(dias)} noches`, persona: `× ${num(nPers)} personas`, perro: `× ${num(perros)} perro${perros === 1 ? '' : 's'}`,
         vehiculo: `× ${num(nVeh)} vehículos`, vehiculo_mes: `× ${num(nVeh)} vehículos × ${num(meses, 1)} meses`, pct: `de ${eur(base)}`}[p.ambito] || ''};
   });
-  return {veh, Rr, total, aval, cat, filas, ferris, visPP, tasas, conCPD, comparaCPD, tasasDe, nPers, km: litros, desv, factor, gastos, perros, A, V, P, dias, ajustado: Object.keys(A).length > 0};
+  // Avisos de estancia: visados (siempre) y permisos del vehículo (los del modo elegido, con o sin CPD)
+  paisesF.forEach(f => {
+    const av = (f.plan ? f.plan.avisos : []).map(t => 'visado: ' + t);
+    const vist = new Set();
+    veh.forEach(v => f.impDe(v, conCPD).avisos.forEach(t => { if (!vist.has(t)) { vist.add(t); av.push('vehículo: ' + t); } }));
+    if (av.length) R.avisos.push({rojo: false, ir: {pais: f.s}, t: `<strong>${esc(f.n)}</strong> · ${av.map(esc).join(' · ')}.`});
+  });
+  return {veh, Rr, total, aval, cat, filas, ferris, visPP, tasas, conCPD, comparaCPD, tasasDe, nPers, km: litros, desv, factor, gastos, perros, A, V, P, dias, regUsados, ajustado: Object.keys(A).length > 0};
 }
 // Tiempo por país: línea del viaje (cada tramo en su país, en orden) y tabla con días,
 // entradas, fechas y km de cada país.
@@ -756,6 +797,21 @@ function pintarZonas(){
       .addTo(CAPA_Z); });
   CAPA_Z.addTo(MAP);
 }
+// Qué visados hacen falta con estas fechas, en una línea: «2 × eVisa de 30 días…» o «Cubierto por el KAZA UniVisa»
+function planTxt(f){
+  const p = f.plan; if (!p) return '';
+  if (f.visManual) return `Calculado a mano: ${num(f.visN)} × ${eur(f.vis)}. Con estas fechas harían falta: ${planDocs(p)}.`;
+  const est = `${f.estN} estancia${f.estN > 1 ? 's' : ''}`;
+  const reg = (p.reg || []).map(r => `<strong>${esc(r.n)}</strong> (${eur(r.eur)})`).join(' + ');
+  const cub = (p.cubre || []).length && !(p.reg || []).length ? `cubierto por el <strong>${esc(p.cubre.join(', '))}</strong>` : '';
+  const docs = planDocs(p);
+  return `Con estas fechas (${est}): ${[docs !== '—' ? docs : '', reg, cub].filter(Boolean).join(' + ') || 'nada'}.${p.nota ? ` <span title="${esc(p.nota)}">ⓘ</span>` : ''}`;
+}
+function planDocs(p){
+  const g = {}; p.docs.forEach(d => { g[d.n] = (g[d.n] || 0) + 1; });
+  const t = Object.entries(g).map(([n, k]) => `${k} × ${esc(n)}`).join(' + ');
+  return t || '—';
+}
 function pintarPresupuesto(){
   const B = R && R.bud; if (!B || !$('pp-bud')) return;
   const hay = R.todos.length > 0;
@@ -784,16 +840,18 @@ function pintarPresupuesto(){
   const comb = f => B.veh.reduce((t, v) => t + f.km * v.l100 / 100 * f.precio, 0);
   $('pp-bud-paises').innerHTML = B.filas.map(f => f.eu
     ? `<tr class="eu"><td>${esc(f.n)}<span class="nota">${esc(f.nota)}</span></td><td class="n">${num(f.km)}</td><td class="n">—</td><td class="n">${aj(f.gk, f.precio, f.gd, 0.01, 70)}</td><td class="n">${eur(comb(f))}</td><td colspan="3"></td></tr>`
-    : `<tr><td><strong>${esc(f.n)}</strong>${f.entradas > 1 ? ` <small>${f.entradas} estancias</small>` : ''}
+    : `<tr><td><strong>${esc(f.n)}</strong>${!f.cuenta && f.estN > 1 ? ` <small>${f.estN} estancias</small>` : ''}
         <span class="nota">${f.generico ? 'Gasóleo sin precio publicado: valor genérico' : `Gasóleo: ${f.gasFuente ? `<a href="${esc(f.gasFuente)}" target="_blank" rel="noopener">${esc(host(f.gasFuente))}</a>` : 'fuente'}${f.gasFecha ? ', ' + esc(f.gasFecha) : ''}${f.gasNota ? ' · ' + esc(f.gasNota) : ''}`}</span>
-        <span class="nota">${f.sinVisado ? 'Sin visado' : `Visado: ${esc(f.visTxt)}${f.visUrl ? ` · <a href="${esc(f.visUrl)}" target="_blank" rel="noopener">fuente</a>` : ''}`}</span>
+        <span class="nota">${f.cuenta ? `Visado: cuenta con ${esc(f.cuenta)} (mismo sello de entrada)` : f.sinVisado ? 'Sin visado' + (f.plan && f.plan.nota ? ': ' + esc(f.plan.nota.replace(/^Sin visado:\s*/, '')) : '') : `Visado: ${esc(f.visTxt)}${f.visUrl ? ` · <a href="${esc(f.visUrl)}" target="_blank" rel="noopener">fuente</a>` : ''}`}</span>
+        ${!f.sinVisado && f.plan ? `<span class="nota">${planTxt(f)}</span>` : ''}
         ${f.visAviso ? `<span class="nota av">⚠ La fuente oficial del visado cambió el ${esc(f.visAviso)}: revisar el importe</span>` : ''}</td>
       <td class="n">${num(f.km)}</td><td class="n">${num((R.diasPais[f.s] || 0) * R.factor, 1)}</td>
       <td class="n">${aj(f.gk, f.precio, f.gd, 0.01, 70)}</td><td class="n">${eur(comb(f))}</td>
       <td class="n">${f.sinVisado ? '—' : aj('vis.' + f.s, f.vis, f.visD, 1, 64)}</td>
-      <td class="n">${f.sinVisado ? '—' : aj('vis.n.' + f.s, f.visN, '', 1, 52, String(f.entradas))}</td>
-      <td class="n">${f.sinVisado ? '—' : eur(f.vis * f.visN)}</td></tr>`).join('');
-  $('pp-bud-paises-f').innerHTML = `<tr class="tot"><td><strong>Total</strong></td><td class="n">${num(B.km)}</td><td></td><td></td><td class="n"><strong>${eur(B.cat.comb)}</strong></td><td></td><td></td><td class="n"><strong>${eur(B.visPP)}</strong><span class="nota">${eur(B.visPP * B.nPers)} el grupo</span></td></tr>`;
+      <td class="n">${f.sinVisado ? '—' : aj('vis.n.' + f.s, f.visN, '', 1, 52, String(f.visDocs))}</td>
+      <td class="n">${f.sinVisado ? '—' : eur(f.visEur)}</td></tr>`).join('');
+  $('pp-bud-paises-f').innerHTML = `<tr class="tot"><td><strong>Total</strong></td><td class="n">${num(B.km)}</td><td></td><td></td><td class="n"><strong>${eur(B.cat.comb)}</strong></td><td></td><td></td><td class="n"><strong>${eur(B.visPP)}</strong><span class="nota">${eur(B.visPP * B.nPers)} el grupo</span></td></tr>`
+    + (B.regUsados.length ? `<tr class="eu"><td colspan="8">Visados conjuntos usados: ${B.regUsados.map(r => `<strong>${esc(r.n)}</strong> (${eur(r.eur)} por persona; ${r.paises.map(nom).map(esc).join(' y ')})`).join(' · ')}. Sale más barato que los visados sueltos de esas estancias.</td></tr>` : '');
   pintarImportacion(B, aj, host);
   $('pp-bud-gasnota').innerHTML = `Gasóleo: GlobalPetrolPrices del ${esc(BUD.gpp_fecha)} convertido a euros (se actualiza solo cada semana); Mauritania, Gambia y Congo con el precio oficial nacional. Donde no hay precio publicado se usa ${num(BUD.gas_sin_dato, 2)} €/l. Revisar antes de salir.`;
   // Ferris
@@ -848,18 +906,18 @@ function pintarImportacion(B, aj, host){
     ${C.dudoso.length ? `<p class="pp-cpd-av">⚠ Sin CPD, en ${lista(C.dudoso)} hay entradas documentadas, pero la norma exige el carnet o las fuentes no coinciden: contad con discusión en frontera.</p>` : ''}
     ${C.sinDato.length ? `<p class="pp-cpd-av">ℹ Sin importe localizado sin carnet (cuentan 0 €): ${lista(C.sinDato)}.</p>` : ''}`;
   const P = B.filas.filter(f => f.s), V2 = B.veh;
-  $('pp-bud-imp-h').innerHTML = `<tr><th>País</th><th class="n">Entradas</th><th class="n" title="Tasas de carretera, carbon tax, peajes de frontera…: se pagan igual con o sin carnet">Siempre</th><th class="n" title="Lo que se paga además entrando con carnet">Con CPD</th><th class="n" title="Lo que se paga además entrando sin carnet (passavant, laissez-passer, TIP)">Sin CPD</th>${V2.map(v => `<th class="n">${esc(v.nombre)}</th>`).join('')}</tr>`;
+  $('pp-bud-imp-h').innerHTML = `<tr><th>País</th><th class="n" title="Veces que el vehículo entra en el país (Marruecos y el Sáhara, y Angola y Cabinda, cuentan juntos)">Entradas</th><th class="n" title="Tasas de carretera, carbon tax, peajes de frontera…: se pagan igual con o sin carnet">Siempre</th><th class="n" title="Lo que se paga además entrando con carnet">Con CPD</th><th class="n" title="Lo que se paga además entrando sin carnet (passavant, laissez-passer, TIP)">Sin CPD</th>${V2.map(v => `<th class="n" title="Lo que paga ${esc(v.nombre)} en todo el viaje ${B.conCPD ? 'con' : 'sin'} CPD: siempre + ${B.conCPD ? 'con CPD' : 'sin CPD'}, por cada entrada y según lo que dura cada permiso">${esc(v.nombre)}<br><small>${B.conCPD ? 'con' : 'sin'} CPD, total</small></th>`).join('')}</tr>`;
   $('pp-bud-imp').innerHTML = P.map(f => {
     const im = f.im, fb = FIAB[im.fiab] || ['', '#5F6B72'];
-    const det = [im.fija_txt ? 'Siempre: ' + esc(im.fija_txt) : '', im.con_txt ? 'Con CPD: ' + esc(im.con_txt) : '', im.sin_txt ? 'Sin CPD: ' + esc(im.sin_txt) : '', im.sinv_txt ? 'Más de 8 años: ' + esc(im.sinv_txt) : ''].filter(Boolean).join(' · ');
+    const det = [f.cuenta ? 'Se cuenta con ' + esc(f.cuenta) + ' (misma aduana)' : '', im.fija_txt ? 'Siempre: ' + esc(im.fija_txt) : '', im.con_txt ? 'Con CPD: ' + esc(im.con_txt) : '', im.sin_txt ? 'Sin CPD: ' + esc(im.sin_txt) : '', im.sinv_txt ? 'Más de 8 años: ' + esc(im.sinv_txt) : '', im.reglas && im.reglas.txt ? 'Duración: ' + esc(im.reglas.txt) : ''].filter(Boolean).join(' · ');
     const fu = (im.fuentes || []).map(([tt, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener" title="${esc(tt)}">${esc(host(u))}</a>`).join(' · ');
     return `<tr${im.ok === 'no' && !B.conCPD ? ' class="pp-imp-no"' : ''}><td><strong>${esc(f.n)}</strong>${fb[0] ? ` <span class="pp-fiab" style="color:${fb[1]}">${fb[0]}</span>` : ''}${im.ok === 'no' ? ' <span class="pp-fiab" style="color:#B43A3A">sin CPD no se entra</span>' : im.ok === 'dudoso' ? ' <span class="pp-fiab" style="color:#B7791F">sin CPD, dudoso</span>' : ''}
         ${det ? `<span class="nota">${det}</span>` : ''}${fu ? `<span class="nota">Fuentes: ${fu}</span>` : ''}</td>
-      <td class="n">${num(f.entradas)}</td>
+      <td class="n">${f.cuenta ? '—' : num(f.estN)}</td>
       <td class="n">${aj('imp.fija.' + f.s, f.imFija, im.fija || 0, 1, 56)}</td>
       <td class="n">${aj('imp.con.' + f.s, f.imCon, im.con || 0, 1, 56)}</td>
       <td class="n">${f.imSinDato ? aj('imp.sin.' + f.s, f.imSin, im.sin || 0, 1, 56) : aj('imp.sin.' + f.s, 0, 0, 1, 56, '—').replace('<input ', '<input title="Sin importe localizado: cuenta 0 €. Escribe el importe si lo conoces." ')}${f.imSinV != null ? `<span class="nota">más de 8 años: ${aj('imp.sinv.' + f.s, f.imSinV, im.sinv, 1, 56)}</span>` : ''}</td>
-      ${V2.map(v => `<td class="n">${eur(f.porEntrada(v, B.conCPD) * f.entradas)}</td>`).join('')}</tr>`; }).join('');
+      ${V2.map(v => { const x = f.impDe(v, B.conCPD); return `<td class="n" title="${esc(v.nombre)}, ${B.conCPD ? 'con' : 'sin'} CPD: ${f.cuenta ? 'se cuenta con ' + f.cuenta : eur(f.porEntrada(v, B.conCPD)) + ' por entrada × ' + f.estN + ' entradas' + (x.det.length ? ' · ' + x.det.join(' · ') : '')}">${eur(x.eur)}${x.det.length ? '<span class="nota">' + esc(x.det.join(' · ')) + '</span>' : ''}</td>`; }).join('')}</tr>`; }).join('');
   $('pp-bud-imp-f').innerHTML = `<tr class="tot"><td><strong>Tasas de frontera ${B.conCPD ? 'con' : 'sin'} CPD</strong></td><td></td><td></td><td></td><td></td>${V2.map(v => `<td class="n"><strong>${eur(B.tasasDe(v, B.conCPD))}</strong></td>`).join('')}</tr>`
     + (B.conCPD ? `<tr class="eu"><td>Carnet de passages (RACE) y costes del aval</td><td></td><td></td><td></td><td></td>${V2.map(v => `<td class="n">${eur(v.cpdCoste)}</td>`).join('')}</tr>` : '')
     + `<tr class="tot"><td><strong>Importación temporal del vehículo</strong><span class="nota">Es la partida del mismo nombre en el resumen.</span></td><td></td><td></td><td></td><td></td>${V2.map(v => `<td class="n"><strong>${eur(B.Rr[v.id].impv)}</strong></td>`).join('')}</tr>`;
@@ -877,8 +935,10 @@ function ctxXlsx(){
   // Sin vuelta planificada: una fila de ferry de vuelta a cero, para que la hoja siga teniendo las dos
   if (!R.conVuelta) FE.push({dir: 'vuelta', f: {origen: '—', puerto: 'sin vuelta planificada', naviera: 'No se cuenta', nota: 'la vuelta aún no está en el plan', h: 0}, precios: B.veh.map(() => 0), diasFerry: 0});
   const euRows = B.filas.filter(x => x.eu).map(x => ({key: 'eu' + x.eu, n: x.n, nota: x.nota, km: x.kmBase, gk: x.gk, gd: x.gd}));
-  const visOut = B.filas.filter(x => x.s && !x.sinVisado).map(x => ({s: x.s, eur: x.vis, n: x.visN, txt: x.visTxt, url: x.visUrl}));
-  const tasOut = B.filas.filter(x => x.s).map(x => ({s: x.s, eurV: B.veh.map(v => x.porEntrada(v, B.conCPD)), n: x.entradas,
+  // Visados y tasas: n = documentos (o entradas) y € = coste medio, para que precio × n dé el total calculado con las fechas
+  const visOut = B.filas.filter(x => x.s && !x.sinVisado && x.visEur > 0).map(x => { const n = x.visManual ? x.visN : Math.max(1, x.visDocs);
+    return {s: x.s, eur: Math.round(x.visEur / n * 100) / 100, n, txt: x.visManual ? x.visTxt : (x.plan ? planDocs(x.plan).replace(/<[^>]+>/g, '') + ((x.plan.reg || []).length ? ' + ' + x.plan.reg.map(r => r.n).join(', ') : '') : x.visTxt), url: x.visUrl}; });
+  const tasOut = B.filas.filter(x => x.s && !x.cuenta).map(x => ({s: x.s, eurV: B.veh.map(v => Math.round(x.impDe(v, B.conCPD).eur / Math.max(1, x.estN) * 100) / 100), n: Math.max(1, x.estN),
     txt: [x.im.fija_txt, B.conCPD ? x.im.con_txt : (x.imSinDato ? x.im.sin_txt : 'Sin importe localizado: ' + (x.im.sin_txt || '')),
       !B.conCPD && x.imSinV != null ? 'Más de 8 años: ' + (x.im.sinv_txt || '') : ''].filter(Boolean).join(' · ') || '—'}));
   const res = {FE, conCPD: B.conCPD, trayectosPerro: R.conVuelta ? 2 : 1, euRows, ruta: {pas, o: [...new Set(R.runs.map(r => r.s))]}, rv: kmdia, rt: Math.max(50, +S.kmdia_t || 450), margen: f - 1, fijos: 0, factor: B.factor, desv: B.desv,
@@ -1187,14 +1247,19 @@ function pintarVuelta(){
     ? `<option value="rapida">Último tramo al ferry: el más rápido</option><option value="corta">Último tramo al ferry: el de menos km</option>`
     : `<option value="">Sin vuelta todavía: el viaje acaba en el último punto</option><option value="rapida">Vuelta automática: la más rápida</option><option value="corta">Vuelta automática: la de menos km</option>`;
   sel.value = hay ? (S.vuelta_auto === 'corta' ? 'corta' : 'rapida') : S.vuelta_auto;
-  sel.title = hay ? 'Cómo ir del último punto de la vuelta al ferry de salida. «El más rápido»: la carretera que da el servidor de rutas. «El de menos km»: la más corta entre esa y sus alternativas (a veces son la misma).'
-    : 'Sin puntos en la vuelta, solo cuenta lo planificado: no se suman km, días ni ferry de regreso. Con «vuelta automática» se calcula la vuelta directa desde el último punto hasta el ferry de salida, como tramo de paso.';
+  sel.title = hay ? 'Cómo ir del último punto de la vuelta al ferry de salida, sin paradas. «El más rápido»: la carretera que da el servidor de rutas. «El de menos km»: la más corta entre esa y sus alternativas (a veces son la misma).'
+    : 'Sin puntos en la vuelta, solo cuenta lo planificado: no se suman km, días ni ferry de regreso. Con «vuelta automática» se calcula la vuelta directa, sin paradas, desde el último punto hasta el ferry de salida, como tramo de paso. Para que proponga paradas, usa «✦ Proponer una vuelta turística».';
   $('pp-fer-vuelta').closest('.pp-row').hidden = !(R && R.conVuelta);
   if (!R || !R.todos.length) { fin.innerHTML = ''; return; }
   if (!R.conVuelta) { const u = R.todos[R.todos.length - 1];
     fin.innerHTML = `<div class="pp-fin-txt"><b>El viaje acaba en ${esc((u.nombre || '').split(' · ')[0])}.</b> La vuelta no está planificada: no se cuentan sus km, días ni el ferry de regreso.</div>`; return; }
   const lg = R.llegaPuerto, desde = R.vuelta.length ? 'el último punto de la vuelta' : 'el último punto de la ida';
-  fin.innerHTML = `<div class="pp-fin-fila"><span class="pp-n pp-fin-n" title="Ferry de salida">⛴</span><span class="pp-t"><strong>${R.autoVuelta ? 'Vuelta automática' : 'Al ferry'}: ${esc(R.FV.f.puerto)}</strong><small>${R.modoVuelta === 'corta' ? 'la de menos km' : 'la más rápida'}<button type="button" class="pp-modo${lg.paso ? ' paso' : ''}" data-modo="@puerto" title="Tramo hasta el ferry: ${lg.paso ? 'de paso, a ' + (S.kmdia_t || 450) + ' km/día. Toca para que sea de visita' : 'de visita, a ' + (S.kmdia || 250) + ' km/día. Toca para que sea de paso'}">${lg.paso ? 'tramo de paso' : 'tramo de visita'}</button>${tiempoTramo('@puerto', lg, desde)}</small></span></div>`;
+  // Países que cruza el tramo al ferry: no tiene paradas, solo carretera
+  const cam = R.tramos.filter(x => x.alPuerto).flatMap(x => x.pts), cruza = [];
+  for (let i = 0; i < cam.length; i += Math.max(1, Math.floor(cam.length / 300))) { const s = paisDe(cam[i][0], cam[i][1]); if (s && cruza[cruza.length - 1] !== s) cruza.push(s); }
+  const cruzaU = cruza.filter((s, i) => cruza.indexOf(s) === i);
+  const sinParadas = cruzaU.length && lg.km > 300 ? `<div class="pp-fin-txt">Este tramo va <b>sin paradas</b>${cruzaU.length > 1 ? ' por ' + cruzaU.map(nom).map(esc).join(', ').replace(/, ([^,]*)$/, ' y $1') : ''}: es solo la carretera hasta el ferry. Para ver cosas por el camino, añade puntos al final de la vuelta o pulsa «✦ Proponer una vuelta turística».</div>` : '';
+  fin.innerHTML = `<div class="pp-fin-fila"><span class="pp-n pp-fin-n" title="Ferry de salida">⛴</span><span class="pp-t"><strong>${R.autoVuelta ? 'Vuelta automática' : 'Al ferry'}: ${esc(R.FV.f.puerto)}</strong><small>${R.modoVuelta === 'corta' ? 'la de menos km' : 'la más rápida'}<button type="button" class="pp-modo${lg.paso ? ' paso' : ''}" data-modo="@puerto" title="Tramo hasta el ferry: ${lg.paso ? 'de paso, a ' + (S.kmdia_t || 450) + ' km/día. Toca para que sea de visita' : 'de visita, a ' + (S.kmdia || 250) + ' km/día. Toca para que sea de paso'}">${lg.paso ? 'tramo de paso' : 'tramo de visita'}</button>${tiempoTramo('@puerto', lg, desde)}</small></span></div>${sinParadas}`;
 }
 // «Vuelta turística»: propone puntos de interés destacados cerca del camino de vuelta
 // (del último punto al ferry de salida) y los mete en la vuelta, en orden. Luego se editan como cualquier otro.

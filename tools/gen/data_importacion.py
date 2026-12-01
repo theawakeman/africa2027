@@ -194,6 +194,55 @@ IMPORTACION = {
 # Cabinda es Angola a efectos de aduana
 IMPORTACION["cabinda"] = dict(IMPORTACION["angola"])
 
+# Cuánto dura cada permiso y si vale para volver a entrar (investigación del 01-12-2026).
+# Por defecto cada parte (fija, con, sin, sinv) se paga en CADA entrada. REGLAS cambia eso:
+#   reentra — {parte: días}: el mismo papel sirve para volver a entrar durante esos días desde la primera entrada
+#   mes     — {parte: €}: se paga además por cada 30 días de estancia a partir del segundo mes
+#   anual   — {parte: €}: esa parte de la cuota se paga una vez por año natural, no en cada entrada
+#   dias    — {parte: días}: días que cubre el permiso; si la estancia es más larga, la app avisa (prórroga)
+#   tope    — (días, "año"): días del vehículo en el país por año natural, sumando estancias
+#   txt     — explicación para la tabla; fuentes — como en IMPORTACION
+REGLAS = {
+    "marruecos": dict(tope=(180, "año"), txt="El D16 ter se declara (gratis) en cada entrada; el vehículo puede estar 180 días por año natural sumando las estancias"),
+    "argelia": dict(dias={"sin": 180}, txt="TIP de 90 días prorrogable otros 90"),
+    "mauritania": dict(dias={"fija": 30}, txt="Passavant de 10 a 30 días según el agente: pedir el plazo largo si no se va directo a Senegal. Uno por entrada",
+                       fuentes=[("Sahara Overland: pedir un TIP largo si no se va directo a Senegal", "https://sahara-overland.com/mauritania/")]),
+    "senegal": dict(reentra={"sin": 40, "sinv": 40}, dias={"sin": 40, "sinv": 40},
+                    txt="Passavant de 10 días (en Diama y Rosso suelen dar 48 h a 5 días) prorrogable dos veces 15 días gratis en Dakar, Saint-Louis o Ziguinchor. "
+                        "Vale para volver a entrar mientras esté vigente (p. ej. tras cruzar Gambia): se paga una vez cada 40 días como máximo",
+                    fuentes=[("Aduanas de Senegal: passavant de 10 días con dos prórrogas de 15",
+                              "https://senegalcommerce.sec.gouv.sn/Documents/DGD/Proc%C3%A9dure/A%20l'entr%C3%A9e%20au%20S%C3%A9n%C3%A9gal.PDF"),
+                             ("Horizons Unlimited (2020): «The passavant is also valid for reentry»",
+                              "https://horizonsunlimited.com/hubb/sub-saharan-africa/senegal-diama-without-carnet-90861"),
+                             ("iOverlander, Sabi: reentrada en Senegal con el TIP de 250 € de Diama", "https://www.ioverlander.com/places/31362-sabi-border")]),
+    "gambia": dict(dias={"sin": 10}, txt="Passavant de 10 días, uno por entrada",
+                   fuentes=[("iOverlander, frontera Senegal–Gambia: «passavant for 10 days»", "https://app.ioverlander.com/places/73882-border-crossing")]),
+    "guinea-bisau": dict(dias={"sin": 14}, txt="Passavant de 2 semanas, uno por entrada"),
+    "nigeria": dict(dias={"con": 120}, txt="Permiso de admisión temporal de 90 días prorrogable 30"),
+    "ruanda": dict(dias={"sin": 15}, txt="TIP de 15 días, sin prórroga en frontera"),
+    "tanzania": dict(mes={"fija": 17}, txt="Fuel levy de 5 USD por entrada y road tax de 20 USD por cada mes de estancia",
+                     fuentes=[("Horizons Unlimited: «$25 including a $5 one-off fuel surcharge… additional months at $20/month»",
+                               "https://horizonsunlimited.com/hubb/sub-saharan-africa/long-time-storage-tanzania-problems-90901-post581556")]),
+    "kenia": dict(mes={"con": 35}, txt="Foreign Vehicle Permit de la NTSA por meses: 40 USD cada mes (100 USD tres meses)"),
+    "uganda": dict(dias={"fija": 90}, txt="Temporary Road Licence de hasta 90 días, una por entrada"),
+    "zambia": dict(txt="El certificado de carbon tax de un vehículo en importación temporal caduca al salir: carbon tax, peaje y levy en cada entrada",
+                   fuentes=[("Customs and Excise Act de Zambia: el certificado expira con la reexportación",
+                             "https://commons.laws.africa/akn/zm/act/2006/3/media/publication/zm-act-2006-3-publication-document.pdf")]),
+    "zimbabue": dict(mes={"fija": 9}, dias={"fija": 30},
+                     txt="Carbon tax de 10 USD en cada entrada y por cada mes más; peajes ZINARA en cada entrada y salida. El TIP se da por 30 días (ampliable en la ZIMRA hasta 3 meses)",
+                     fuentes=[("ZIMRA: carbon tax de 10 USD al mes y por cada mes más", "https://ecustoms.zimra.co.zw/etip/files/TIPRequirements.pdf"),
+                              ("The Herald (2026): TIP de 30 días como norma", "https://heraldonline.co.zw/zimra-tightens-temporary-import-permit-rules-for-foreign-vehicles/")]),
+    "botsuana": dict(anual={"fija": 3}, txt="El levy del National Road Safety Fund (P40) vale hasta el 31 de diciembre; la entrada y el Road Fund se pagan en cada entrada",
+                     fuentes=[("BURS: el levy de P40 caduca a final de diciembre", "https://www.burs.org.bw/index.php/customsexcisemain/customs-clearance/clearance-of-motor-vehicles")]),
+    "namibia": dict(txt="Cross-Border Charge en cada entrada: no hay permiso de varias entradas",
+                    fuentes=[("4x4 Community: «you'll have to purchase permits on every entry»", "https://www.4x4community.co.za/forum/showthread.php?p=3898244")]),
+    "sudafrica": dict(dias={"sin": 180}, txt="TIP de 6 meses de la SARS"),
+}
+REGLAS["sahara-occidental"] = dict(txt="Lo cubre el D16 ter marroquí: los 180 días al año se cuentan con Marruecos")
+REGLAS["cabinda"] = dict(txt="Como Angola")
+
+
+
 SIN_OK = {
     "si": "Se entra sin carnet",
     "dudoso": "Hay entradas sin carnet, pero la norma lo exige o las fuentes no coinciden",
@@ -220,4 +269,8 @@ def para(slug):
            "fuentes": [list(f) for f in d.get("fuentes", [])]}
     if "sin_viejo" in d:
         out["sinv"], out["sinv_txt"] = d["sin_viejo"]
+    r = REGLAS.get(slug)
+    if r:
+        out["reglas"] = {k: (list(v) if isinstance(v, tuple) else v) for k, v in r.items() if k != "fuentes"}
+        out["fuentes"] += [list(f) for f in r.get("fuentes", [])]
     return out

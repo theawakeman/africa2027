@@ -2175,7 +2175,7 @@ def main():
         # controla la pestaña. Versionar los recursos críticos impide mezclar el
         # marcado nuevo del carrusel/mapa con CSS o JavaScript antiguos.
         for asset in ("assets/css/site.css", "assets/js/map.js", "assets/js/cpdmap.js",
-                      "assets/js/visamap.js", "assets/js/presupuesto-xlsx.js", "assets/js/presupuesto.js",
+                      "assets/js/visamap.js", "assets/js/presupuesto-xlsx.js", "assets/js/estancias.js", "assets/js/presupuesto.js",
                       "assets/js/viaje.js", "assets/js/planificador-puntos.js", "assets/js/perromap.js",
                       "assets/js/creador-pdi.js", "assets/js/fotos-4x4.js"):
             html_text = html_text.replace(asset + '"', asset + f'?v={huella(SITE / asset)}"')
@@ -2203,7 +2203,7 @@ def main():
     PRECACHE_DIRS = ("assets/css/", "assets/js/", "assets/vendor/", "assets/icons/")
     PRECACHE_FUERA = {"assets/js/points.json"}          # 3 MB: solo para «guardar fotos»
     versionados = {"assets/css/site.css", "assets/js/map.js", "assets/js/cpdmap.js", "assets/js/visamap.js",
-                   "assets/js/presupuesto-xlsx.js", "assets/js/presupuesto.js", "assets/js/viaje.js",
+                   "assets/js/presupuesto-xlsx.js", "assets/js/estancias.js", "assets/js/presupuesto.js", "assets/js/viaje.js",
                    "assets/js/planificador-puntos.js", "assets/js/perromap.js", "assets/js/creador-pdi.js",
                    "assets/js/fotos-4x4.js"}
     precache = {}

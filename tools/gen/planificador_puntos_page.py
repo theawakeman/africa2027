@@ -46,10 +46,11 @@ def config(FULL):
 
 def presupuesto(D, nombres):
     import data_importacion as IMP
+    import data_estancias as EST
     """Precios del Planificador clásico (mismos valores y mismas claves de ajuste)."""
     bud = {"fecha": D["fecha"], "factor": D["factor"], "desvios": D["desvios"], "vehiculos": D["vehiculos"],
            "params": D["params"], "perro_ferry": D["perro_ferry"], "gas_sin_dato": P.GASOIL_SIN_DATO,
-           "gas_eu": RT.GASOIL_EUROPA, "gpp_fecha": P.GPP_FECHA, "paises": {}}
+           "gas_eu": RT.GASOIL_EUROPA, "gpp_fecha": P.GPP_FECHA, "paises": {}, "vreg": EST.regionales()}
     for s in nombres:
         g, v, t = P.GASOIL.get(s), P.VISADOS.get(s), P.TASAS.get(s)
         aviso = aviso_fuente(v[2]) if v else ""
@@ -60,7 +61,7 @@ def presupuesto(D, nombres):
             "vis_url": v[2] if v and s not in P.SIN_VISADO else "",
             **({"vis_aviso": aviso} if aviso and s not in P.SIN_VISADO else {}),
             "tasa": t[0] if t else 0, "tasa_txt": t[1] if t else "",
-            "im": IMP.para(s),
+            "im": IMP.para(s), "vz": EST.para(s),
         }
     return bud
 
@@ -411,13 +412,13 @@ def render(FULL, navbar, VERSION):
     "Comida, noches, parques, seguros, mantenimiento, trámites del perro, imprevistos, los <strong>km de conducción al día</strong> y los días de cada punto son <strong>estimaciones</strong>: hay que ajustarlas.", raw=True)}
 
   <h3 class="pp-bud-h" id="combustible">Combustible y visados por país</h3>
-  <p class="pp-ayuda">Km de cada país (todas las veces que se pasa) × factor × (1 + desvíos); son los mismos para los dos vehículos. Visados: uno por persona y por estancia; si sacáis uno de entradas múltiples, escribe 1 en «Visados». Las tasas de frontera van en «Importación temporal del vehículo», más abajo. Las casillas se pueden corregir (en ámbar las cambiadas).</p>
-  <div class="pp-tw"><table class="pp-bt pp-paises-t"><thead><tr><th>País</th><th class="n">Km</th><th class="n">Días</th><th class="n">€/litro</th><th class="n">Combustible</th><th class="n">€ visado</th><th class="n">Visados</th><th class="n">Visados / persona</th></tr></thead>
+  <p class="pp-ayuda">Km de cada país (todas las veces que se pasa) × factor × (1 + desvíos); son los mismos para los dos vehículos. Visados: con las fechas de cada estancia, la app elige la combinación más barata (una entrada, varias entradas, validez en días) y los visados conjuntos (KAZA para Zambia y Zimbabue, East Africa Tourist Visa para Kenia, Uganda y Ruanda) cuando salen más baratos; si una estancia pasa de lo permitido, sale un aviso arriba. Si escribes un precio o un número de visados, se calcula precio × número. Las tasas de frontera van en «Importación temporal del vehículo», más abajo. Las casillas se pueden corregir (en ámbar las cambiadas).</p>
+  <div class="pp-tw"><table class="pp-bt pp-paises-t"><thead><tr><th>País</th><th class="n">Km</th><th class="n">Días</th><th class="n">€/litro</th><th class="n">Combustible</th><th class="n" title="Precio de un visado de una entrada. Si lo cambias, se calcula precio × número">€ visado</th><th class="n" title="Visados que hacen falta por persona con estas fechas (el número sale de las estancias, su duración y si el visado vale para volver a entrar)">Visados</th><th class="n">Visados / persona</th></tr></thead>
   <tbody id="pp-bud-paises"></tbody><tfoot id="pp-bud-paises-f"></tfoot></table></div>
   <p class="pp-ayuda" id="pp-bud-gasnota"></p>
 
   <h3 class="pp-bud-h" id="importacion">Importación temporal del vehículo: con o sin CPD</h3>
-  <p class="pp-ayuda">Cada país cobra algo por dejar entrar el vehículo. Una parte se paga siempre (tasas de carretera, carbon tax, peajes de frontera) y otra depende de llevar <strong>carnet de passages (CPD)</strong>: con carnet se sella casi siempre gratis; sin él hay que sacar passavant, laissez-passer o TIP en cada frontera. Importes por vehículo y por entrada; el seguro local va aparte, en «Seguros». Elige con o sin CPD y el resumen cambia; las casillas se pueden corregir.</p>
+  <p class="pp-ayuda">Cada país cobra algo por dejar entrar el vehículo. Una parte se paga siempre (tasas de carretera, carbon tax, peajes de frontera) y otra depende de llevar <strong>carnet de passages (CPD)</strong>: con carnet se sella casi siempre gratis; sin él hay que sacar passavant, laissez-passer o TIP en cada frontera. Importes por vehículo y por entrada; las columnas de cada vehículo suman lo que paga en todo el viaje en el modo elegido (con o sin CPD), teniendo en cuenta cuánto dura cada permiso: los que valen para volver a entrar unos días (el passavant de Senegal), los que se pagan por mes (carbon tax de Zimbabue, road tax de Tanzania) o una vez al año (Botsuana). El seguro local va aparte, en «Seguros». Elige con o sin CPD y el resumen cambia; las casillas se pueden corregir.</p>
   <div class="pp-cpd" id="pp-bud-cpd"></div>
   <div class="pp-tw"><table class="pp-bt pp-imp-t"><thead id="pp-bud-imp-h"></thead><tbody id="pp-bud-imp"></tbody><tfoot id="pp-bud-imp-f"></tfoot></table></div>
 
@@ -456,6 +457,7 @@ def render(FULL, navbar, VERSION):
 <script src="{root}assets/js/creador-pdi.js"></script>
 <script src="{root}assets/js/fotos-4x4.js"></script>
 <script src="{root}assets/js/presupuesto-xlsx.js"></script>
+<script src="{root}assets/js/estancias.js"></script>
 <script src="{root}assets/js/{JS}"></script>"""
     extra = f'<link rel="stylesheet" href="{root}assets/vendor/leaflet.css"><style>{CSS}</style>'
     return page(root, "Planificador · África 2027", body, extra_head=extra)

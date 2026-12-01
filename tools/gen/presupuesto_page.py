@@ -6,6 +6,7 @@ Se marcan los países y la página rehace sola el orden, los países de tránsit
 obligatorio, los km por vehículo, los días, la fecha de regreso y el dinero.
 """
 import data_importacion as IMP
+import data_estancias as EST
 import json
 import math
 
@@ -85,7 +86,7 @@ def datos(FULL, C):
             "vis": ("sin" if s in P.SIN_VISADO else ({"eur": vis[0], "txt": vis[1], "url": vis[2],
                                                     **({"aviso": aviso_fuente(vis[2])} if aviso_fuente(vis[2]) else {})} if vis else None)),
             "tasa": ({"eur": tasa[0], "txt": tasa[1]} if tasa else None),
-            "im": IMP.para(s),
+            "im": IMP.para(s), "vz": EST.para(s),
             "r": REGION.get("angola" if s == "cabinda" else s, ""),
             "ex": s in RT.EXCLUIDOS, "cf": s in RT.CONFLICTO, "nivel": nivel,
             "solo_paso": s == "cabinda",
@@ -103,7 +104,7 @@ def datos(FULL, C):
                      "h": f[7], "frec": f[8], "coche_ida": f[9], "coche_vuelta": f[10], "pax": f[11], "km_eu": f[12],
                      "gas": f[13], "nota": f[14], "fuente": f[15]} for f in RT.FERRIES],
         "gas_sin_dato": P.GASOIL_SIN_DATO, "gpp_fecha": P.GPP_FECHA,
-        "grupos": [(r, l) for r, l, _ in REGIONES],
+        "grupos": [(r, l) for r, l, _ in REGIONES], "vreg": EST.regionales(),
     }
     params = [{"id": a, "label": b, "val": c, "unidad": d, "ambito": e, "tipo": f, "nota": g}
               for a, b, c, d, e, f, g in P.PARAMETROS]
@@ -315,7 +316,7 @@ def render_presupuesto(FULL, C, navbar, VERSION):
 <p class="figcap">GlobalPetrolPrices del {esc(P.GPP_FECHA)} convertido a euros ({esc(P.USD_EUR_FUENTE)}; se actualiza solo cada semana); Mauritania, Gambia y Congo con el precio oficial nacional. Donde no hay precio publicado se usa {str(P.GASOIL_SIN_DATO).replace('.', ',')} €/l y se avisa. Revisar antes de salir.</p>
 </section>
 <section id="visados"><h2>Visados (por persona)</h2>
-<p>Cada uno de los <span class="bud-npers">3</span> viajeros necesita su propio visado, y uno por <strong>cada entrada</strong> en el país (si se saca un visado de entradas múltiples, escribe 1 en «Visados» y su precio en «€ por visado»). Las entradas salen de la ruta elegida.</p>
+<p>Cada uno de los <span class="bud-npers">3</span> viajeros necesita su propio visado. Con las fechas de cada estancia de la ruta, la app elige la combinación más barata: una entrada, dos, entradas múltiples y cuántos días cubre cada una, y los visados conjuntos (KAZA para Zambia y Zimbabue, East Africa Tourist Visa para Kenia, Uganda y Ruanda) cuando salen más baratos. Si escribes un precio o un número de visados, se calcula precio × número.</p>
 <p>Por persona: <strong id="bud-vis-pp"></strong> · para las <span class="bud-npers">3</span> personas: <strong id="bud-vis-grp"></strong>. En el resumen, el {esc(v1['nombre'])} paga {v1['personas']} personas y el {esc(v2['nombre'])}, {v2['personas']}. <span id="bud-sinvis"></span></p>
 <div class="tblwrap"><table><thead><tr><th>País</th><th class="n">€ por visado</th><th class="n">Visados</th><th class="n">Por persona</th><th class="n">Total <span class="bud-npers">3</span> personas</th></tr></thead><tbody id="bud-visados"></tbody>
 <tfoot><tr><td>Total</td><td></td><td></td><td class="n" id="bud-vis-tf-pp"></td><td class="n" id="bud-vis-tf-grp"></td></tr></tfoot></table></div>
@@ -323,7 +324,7 @@ def render_presupuesto(FULL, C, navbar, VERSION):
 <section id="vehiculo"><h2>Vehículo (por cada uno)</h2>
 {callout("", "CPD (carnet de 25 hojas, RACE)", "<strong>INEOS Grenadier:</strong> carnet 383,35 € y aval de 13.700 €. <strong>Delica:</strong> carnet 383,35 € y aval de 2.900 €. Los carnets entran en el cálculo; los costes bancarios del aval todavía no se conocen y valen 0 hasta que se sepan (se editan en «Vehículos»). Los avales, 16.600 € entre los dos, quedan inmovilizados y no cuentan como gasto.", raw=True)}
 <h3 id="importacion">Importación temporal del vehículo: con o sin CPD</h3>
-<p>Cada país cobra algo por dejar entrar el vehículo. Una parte se paga siempre (tasas de carretera, carbon tax, peajes de frontera) y otra depende de llevar <strong>carnet de passages (CPD)</strong>: con carnet se sella casi siempre gratis; sin él hay que sacar passavant, laissez-passer o TIP en cada frontera. Importes por vehículo y por entrada, con las entradas de la ruta elegida; el seguro local va aparte, en «Seguros». Tasas de frontera: <strong id="bud-tasas-tot"></strong>.</p>
+<p>Cada país cobra algo por dejar entrar el vehículo. Una parte se paga siempre (tasas de carretera, carbon tax, peajes de frontera) y otra depende de llevar <strong>carnet de passages (CPD)</strong>: con carnet se sella casi siempre gratis; sin él hay que sacar passavant, laissez-passer o TIP en cada frontera. Importes por vehículo y por entrada, con las entradas de la ruta elegida; la columna de cada vehículo suma todo el viaje teniendo en cuenta cuánto dura cada permiso (los que valen para volver a entrar unos días, los que se pagan por mes o una vez al año). El seguro local va aparte, en «Seguros». Tasas de frontera: <strong id="bud-tasas-tot"></strong>.</p>
 <div id="bud-cpd"></div>
 <div class="tblwrap"><table><thead><tr><th>País</th><th class="n" title="Se paga igual con o sin carnet">Siempre</th><th class="n" title="Lo que se paga además entrando con carnet">Con CPD</th><th class="n" title="Lo que se paga además entrando sin carnet">Sin CPD</th><th class="n">Entradas</th>{th_v}</tr></thead><tbody id="bud-tasas"></tbody></table></div>
 </section>
@@ -365,6 +366,7 @@ def render_presupuesto(FULL, C, navbar, VERSION):
 <script src="{root}assets/vendor/leaflet.js"></script>
 <script src="{root}assets/vendor/Sortable.min.js"></script>
 <script src="{root}assets/js/presupuesto-xlsx.js"></script>
+<script src="{root}assets/js/estancias.js"></script>
 <script src="{root}assets/js/{JS_PATH}"></script>"""
     extra = f'<link rel="stylesheet" href="{root}assets/vendor/leaflet.css"><style>{CSS}</style>'
     return page(root, "Planificador clásico · África 2027", body, extra_head=extra)
