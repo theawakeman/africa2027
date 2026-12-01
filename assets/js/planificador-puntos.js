@@ -27,17 +27,18 @@ const raiz = SC ? SC.getAttribute('src').split('assets/js/')[0] : '../';
 const KEY = 'a27pp-estado-v1', VKEY = 'a27pp-viajes-v1';
 // recto: puntos a los que se llega «por pista», a mano y en línea recta
 // paso:  puntos a los que se llega por un tramo «de paso» (más km al día)
-const VACIO = () => ({paises: [], evitar: [], ida: [], vuelta: [], libres: {}, dias: {}, recto: {}, paso: {}, fer_ida: '', fer_vuelta: '', salida: CFG.salida, kmdia: CFG.ritmo_v || 250, kmdia_t: CFG.ritmo_t || 450, margen: 10, nombre: ''});
+const VACIO = () => ({paises: [], evitar: [], ida: [], vuelta: [], libres: {}, dias: {}, recto: {}, paso: {}, tdias: {}, vuelta_auto: '', fer_ida: '', fer_vuelta: '', salida: CFG.salida, kmdia: CFG.ritmo_v || 250, kmdia_t: CFG.ritmo_t || 450, margen: 10, nombre: ''});
 // Todo viaje que entra en la página (al abrir, crear, importar o traer) pasa por aquí:
 // rellena lo que falte para que ningún campo quede sin definir (antes, «Empezar de cero»
 // dejaba sin «recto» ni «paso» y el primer punto que se añadía rompía la página).
 function normaliza(o){
   const s = Object.assign(VACIO(), (o && typeof o === 'object') ? JSON.parse(JSON.stringify(o)) : {});
   ['paises', 'evitar', 'ida', 'vuelta'].forEach(k => { if (!Array.isArray(s[k])) s[k] = []; });
-  ['libres', 'dias', 'recto', 'paso'].forEach(k => { if (!s[k] || typeof s[k] !== 'object' || Array.isArray(s[k])) s[k] = {}; });
+  ['libres', 'dias', 'recto', 'paso', 'tdias'].forEach(k => { if (!s[k] || typeof s[k] !== 'object' || Array.isArray(s[k])) s[k] = {}; });
   if (!s.kmdia) s.kmdia = CFG.ritmo_v || 250;
   if (!s.kmdia_t) s.kmdia_t = CFG.ritmo_t || 450;
   if (typeof s.nombre !== 'string') s.nombre = '';
+  if (!['', 'rapida', 'corta'].includes(s.vuelta_auto)) s.vuelta_auto = '';
   return s;
 }
 let S;
@@ -49,8 +50,24 @@ if (S.nombre && !leerV()[S.nombre]) S.nombre = '';
 // para llevar ya los km y días recalculados; antes de cambiar de viaje o cerrar la página
 // se fuerza (guardarYa) para no perder el último cambio.
 let T_AUTO = null, ULT_GUARDADO = null;
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {}
+const save = () => { registrar(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {}
   clearTimeout(T_AUTO); T_AUTO = setTimeout(autoGuardar, 700); };
+// Deshacer / rehacer: cada cambio guardado deja una foto del viaje (sin el nombre, que no se deshace).
+// Hasta HMAX pasos por viaje, en memoria de la página (se vacía al abrir o crear otro viaje).
+const HMAX = 60; let HIST = [], REH = [], FOTO = null;
+const foto = () => { const o = Object.assign({}, S); delete o.nombre; return JSON.stringify(o); };
+function registrar(){ const f = foto(); if (FOTO === null) { FOTO = f; return; } if (f === FOTO) return;
+  HIST.push(FOTO); if (HIST.length > HMAX) HIST.shift(); REH = []; FOTO = f; pintarHist(); }
+function reiniciarHist(){ HIST = []; REH = []; FOTO = foto(); pintarHist(); }
+function volverA(f){ const n = S.nombre; S = normaliza(JSON.parse(f)); S.nombre = n; FOTO = f;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} clearTimeout(T_AUTO); T_AUTO = setTimeout(autoGuardar, 700);
+  if (typeof MAP !== 'undefined' && MAP) MAP.closePopup(); calcular(); pintarHist(); }
+function deshacer(){ if (!HIST.length) { msg('No hay nada que deshacer.'); return; } REH.push(FOTO); volverA(HIST.pop()); msg('Cambio deshecho.' + (HIST.length ? ` Puedes deshacer ${HIST.length} más.` : '')); }
+function rehacer(){ if (!REH.length) { msg('No hay nada que rehacer.'); return; } HIST.push(FOTO); volverA(REH.pop()); msg('Cambio rehecho.'); }
+function pintarHist(){ const d = document.getElementById('pp-deshacer'), r = document.getElementById('pp-rehacer'); if (!d || !r) return;
+  d.disabled = !HIST.length; r.disabled = !REH.length;
+  d.title = HIST.length ? `Deshacer el último cambio del viaje (${HIST.length} paso${HIST.length === 1 ? '' : 's'} en memoria). Atajo: ⌘Z / Ctrl+Z` : 'No hay cambios que deshacer';
+  r.title = REH.length ? `Rehacer lo último que has deshecho (${REH.length} paso${REH.length === 1 ? '' : 's'}). Atajo: ⇧⌘Z / Ctrl+Y` : 'No hay nada que rehacer'; }
 function autoGuardar(){
   if (!S.nombre) return;
   const V = leerV(); if (!V[S.nombre]) return;
@@ -380,7 +397,11 @@ function calcular0(){
   const wp = [{tipo: 'puerto', pos: FI.f.pos, pais: FI.f.pais, mitad: 'ida', nombre: FI.f.puerto}];
   ida.forEach(p => wp.push({tipo: 'punto', p, pos: [p.lat, p.lon], pais: p.pais, mitad: 'ida'}));
   vuelta.forEach(p => wp.push({tipo: 'punto', p, pos: [p.lat, p.lon], pais: p.pais, mitad: 'vuelta'}));
-  wp.push({tipo: 'puerto', pos: FV.f.pos, pais: FV.f.pais, mitad: 'vuelta', nombre: FV.f.puerto});
+  // Solo cuenta lo planificado: sin puntos de vuelta, el viaje acaba en el último punto de la ida,
+  // salvo que se pida la vuelta automática (la más rápida o la de menos km) hasta el ferry de salida.
+  const autoVuelta = !vuelta.length && !!S.vuelta_auto && todos.length > 0, conVuelta = !!vuelta.length || autoVuelta;
+  const modoVuelta = S.vuelta_auto === 'corta' ? 'corta' : 'rapida';
+  if (conVuelta || !todos.length) wp.push({tipo: 'puerto', pos: FV.f.pos, pais: FV.f.pais, mitad: 'vuelta', nombre: FV.f.puerto});
   // Fronteras entre puntos de países distintos
   const seq = [wp[0]], avisos = [];
   for (let i = 1; i < wp.length; i++) {
@@ -413,13 +434,17 @@ function calcular0(){
     seq.push(b);
   }
   // Tramos por carretera
+  const ultPunto = seq.reduce((u, w, i) => w.tipo === 'punto' ? i : u, -1);
   const tramos = [];
   for (let i = 1; i < seq.length; i++) {
-    const A = seq[i - 1], B = seq[i];
+    const A = seq[i - 1], B = seq[i], alPuerto = conVuelta && ultPunto >= 0 && i > ultPunto;
     let e = (A.tipo === 'punto' && B.tipo === 'punto' && A.p.r4 && A.p.r4 === B.p.r4 && ruta4(A.p.r4)) ? tramo4(ruta4(A.p.r4), A.pos, B.pos)
       : (B.tipo === 'punto' && S.recto[B.p.id]) ? (() => { const km = hav(A.pos, B.pos) * 1.3;   // tramo a mano: pista en línea recta
           return {pts: [A.pos, B.pos], km, real: true, pista: {nombre: 'pista hasta ' + B.p.nombre.split(' · ')[0], km, pts: [A.pos, B.pos], nota: 'tramo a mano, en línea recta; km estimados (distancia × 1,3)', rojo: false, mano: true}}; })()
       : tramo(A.pos, B.pos);
+    // Vuelta «la de menos km»: entre la carretera más rápida y sus alternativas, la más corta
+    if (alPuerto && modoVuelta === 'corta' && e.real && !e.pista && e.alts && e.alts.length) {
+      const c = e.alts.filter(x => x.km < e.km).sort((x, y) => x.km - y.km)[0]; if (c) e = {...e, pts: c.pts, km: c.km, corta: true}; }
     // Ningún tramo puede cambiar de país fuera de un puesto oficial. Si la carretera calculada lo hace,
     // se prueba con las alternativas del servidor de rutas; si ninguna sirve, se marca en rojo.
     if (e.real && !e.rodeo && !e.pista && POLIS.length) {
@@ -432,7 +457,7 @@ function calcular0(){
       }
       if (mal) e = {...e, ilegal: mal};
     }
-    tramos.push({a: A, b: B, ...e, mitad: B.mitad});
+    tramos.push({a: A, b: B, ...e, mitad: B.mitad, alPuerto, auto: alPuerto && autoVuelta});
   }
   tramos.filter(t => t.ilegal).forEach(t => avisos.push({rojo: true, ir: {pts: [t.ilegal.pos, t.ilegal.pos2 || t.ilegal.pos]},
     t: `La carretera calculada entre <strong>${esc(tNom(t.a))}</strong> y <strong>${esc(tNom(t.b))}</strong> ${t.ilegal.pais ? `entra en <strong>${esc(nom(t.ilegal.pais))}</strong>` : 'cambia de país'} sin pasar por un puesto fronterizo oficial. No es un paso válido: está en rojo y discontinua. Añade un «pasar por aquí» (clic derecho) dentro de ${esc(nom(t.ilegal.de))} para llevarla por otra carretera.`}));
@@ -447,7 +472,16 @@ function calcular0(){
   const dFerry = f => medio(f.h) + f.km_eu / kmdiaT;
   // Cada tramo toma el ritmo del punto al que llega: «visita» (por defecto) o «de paso»
   tramos.forEach((t, i) => { let j = i + 1; while (j < seq.length && seq[j].tipo !== 'punto') j++;
-    t.paso = !!(j < seq.length && S.paso[seq[j].p.id]); t.kmd = t.paso ? kmdiaT : kmdia; });
+    t.dest = j < seq.length ? seq[j].p.id : '@puerto';
+    // El tramo final al ferry va «de paso» si la vuelta es automática, salvo que se cambie a mano
+    t.paso = t.dest === '@puerto' ? (S.paso['@puerto'] != null ? !!S.paso['@puerto'] : autoVuelta) : !!S.paso[t.dest];
+    t.kmd = t.kmdNat = t.paso ? kmdiaT : kmdia; });
+  // Tiempo al volante escrito a mano para un tramo (p. ej. un día de tirón): reparte esos días
+  // entre las piezas del tramo según sus km, en lugar de km ÷ km/día.
+  const porDest = {}; tramos.forEach(t => { (porDest[t.dest] = porDest[t.dest] || []).push(t); });
+  Object.entries(porDest).forEach(([k, ts]) => { const v = parseFloat(String(S.tdias[k] == null ? '' : S.tdias[k]).replace(',', '.'));
+    if (!(v > 0)) return; const km = ts.reduce((s, x) => s + x.km, 0); if (km < 0.5) return;
+    ts.forEach(x => { x.kmd = km / v; x.manual = true; }); });
   const conduce = {};
   let kmTot = 0, reloj = dFerry(FI.f);   // días desde la salida (sin margen), para las fechas por país
   tramos.forEach(t => {
@@ -480,7 +514,7 @@ function calcular0(){
     const a = runs[i - 1]; a.km += runs[i].km + runs[i + 1].km; a.t1 = runs[i + 1].t1; a.puntos = a.puntos.concat(runs[i].puntos, runs[i + 1].puntos); runs.splice(i, 2); }
   const orden = runs.map(x => x.s);
   const entradas = {}; orden.forEach(s => { entradas[s] = (entradas[s] || 0) + 1; });
-  const act = new Set(S.paises.concat([FI.f.pais, FV.f.pais]));
+  const act = new Set(S.paises.concat(conVuelta ? [FI.f.pais, FV.f.pais] : [FI.f.pais]));
   const ILEG = new Set(tramos.filter(t => t.ilegal).map(t => t.ilegal.pais));   // ya avisados como cruce no válido
   [...new Set(orden)].forEach(s => {
     if (PA[s] && PA[s].cf) avisos.push({rojo: true, ir: {pais: s}, t: `La ruta atraviesa <strong>${esc(nom(s))}</strong>: país en conflicto (el MAEC desaconseja el viaje).`});
@@ -513,15 +547,15 @@ function calcular0(){
   // Días y fechas
   let t = dFerry(FI.f);
   const fechaPunto = {}, llega = {};   // llega[id]: km y días al volante desde el punto (o puerto) anterior
-  let lk = 0, ld = 0, lap = false;
-  tramos.forEach(tr => { t += tr.km / tr.kmd; lk += tr.km; ld += tr.km / tr.kmd; lap = lap || !tr.real || !!tr.rodeo;
-    if (tr.b.tipo === 'punto') { fechaPunto[tr.b.p.id] = t; t += diasDe(tr.b.p); llega[tr.b.p.id] = {km: lk, d: ld, aprox: lap}; lk = 0; ld = 0; lap = false; } });
+  let lk = 0, ld = 0, ln = 0, lap = false, lman = false, lpaso = false;
+  tramos.forEach(tr => { t += tr.km / tr.kmd; lk += tr.km; ld += tr.km / tr.kmd; ln += tr.km / tr.kmdNat; lap = lap || !tr.real || !!tr.rodeo; lman = lman || !!tr.manual; lpaso = tr.paso;
+    if (tr.b.tipo === 'punto') { fechaPunto[tr.b.p.id] = t; t += diasDe(tr.b.p); llega[tr.b.p.id] = {km: lk, d: ld, auto: ln, aprox: lap, manual: lman}; lk = 0; ld = 0; ln = 0; lap = false; lman = false; } });
   const diasPais = {};
   Object.entries(conduce).forEach(([s, d]) => { diasPais[s] = (diasPais[s] || 0) + d; });
   todos.forEach(p => { if (p.pais) diasPais[p.pais] = (diasPais[p.pais] || 0) + diasDe(p); });
-  const base = t + dFerry(FV.f), dias = Math.ceil(base * (1 + margen));
-  const kmEU = FI.f.km_eu + FV.f.km_eu;
-  R = {ida, vuelta, todos, FI, FV, seq, tramos, kmTot, kmEU, kmPais, runs, orden, entradas, avisos, dias, fechaPunto, llega, llegaPuerto: {km: lk, d: ld, aprox: lap}, diasPais, factor: 1 + margen};
+  const base = t + (conVuelta ? dFerry(FV.f) : 0), dias = Math.ceil(base * (1 + margen));
+  const kmEU = FI.f.km_eu + (conVuelta ? FV.f.km_eu : 0);
+  R = {ida, vuelta, todos, FI, FV, seq, tramos, kmTot, kmEU, kmPais, runs, orden, entradas, avisos, dias, fechaPunto, llega, llegaPuerto: {km: lk, d: ld, auto: ln, aprox: lap, manual: lman, paso: lpaso}, diasPais, factor: 1 + margen, conVuelta, autoVuelta, modoVuelta};
   R.colores = {}; [...new Set(runs.map(r => r.s))].forEach((s, i) => { R.colores[s] = PALETA[i % PALETA.length]; });
   R.bud = presupuesto(R);
   publicar(R);
@@ -558,7 +592,7 @@ function presupuesto(R){
     filas.push({s: r.s, n: nom(r.s), kmBase: R.kmPais[r.s] || 0, km: (R.kmPais[r.s] || 0) * factor * (1 + desv), gk: 'g.' + r.s, gd: d != null ? d : BUD.gas_sin_dato,
       precio: V('g.' + r.s, d != null ? d : BUD.gas_sin_dato), generico: d == null, gasFuente: b.gas_fuente || '', gasFecha: b.gas_fecha || '', gasNota: b.gas_nota || '',
       entradas: R.entradas[r.s] || 1}); });
-  const e2 = eu('vuelta', R.FV.f); if (e2) filas.push(e2);
+  const e2 = R.conVuelta ? eu('vuelta', R.FV.f) : null; if (e2) filas.push(e2);
   const litros = filas.reduce((t, f) => t + f.km, 0);   // km totales (cada vehículo los hace todos)
   // Visados y tasas (por entrada)
   let visPP = 0, tasas = 0;
@@ -579,16 +613,16 @@ function presupuesto(R){
     filas.forEach(f => { const l = f.km * v.l100 / 100; r.litros += l; r.comb += l * f.precio; });
     r.vis = visPP * v.personas;
     r.veh = v.cpd + tasas + P.seguros + P.mantenimiento;
-    r.ferry = precioFerry(R.FI.f, 'ida', v) + precioFerry(R.FV.f, 'vuelta', v);
+    r.ferry = precioFerry(R.FI.f, 'ida', v) + (R.conVuelta ? precioFerry(R.FV.f, 'vuelta', v) : 0);
     r.vida = P.comida * v.personas * dias + P.noche * dias + P.parques * v.personas;
-    r.perro = v.perros ? (P.perro_comida * dias * v.perros + P.perro_tramites * v.perros + 2 * BUD.perro_ferry * v.perros) : 0;
+    r.perro = v.perros ? (P.perro_comida * dias * v.perros + P.perro_tramites * v.perros + (R.conVuelta ? 2 : 1) * BUD.perro_ferry * v.perros) : 0;
     r.otros = P.comunicaciones * meses;
     const base = r.comb + r.vis + r.veh + r.ferry + r.vida + r.perro + r.otros;
     r.imp = base * P.imprevistos / 100; r.total = base + r.imp;
   });
   const total = veh.reduce((t, v) => t + Rr[v.id].total, 0), aval = veh.reduce((t, v) => t + v.aval, 0);
   const cat = {}; CATS.forEach(([k]) => { cat[k] = veh.reduce((t, v) => t + Rr[v.id][k], 0); });
-  const ferris = [['ida', R.FI.f], ['vuelta', R.FV.f]].map(([dir, f]) => ({dir, f, eur: veh.reduce((t, v) => t + precioFerry(f, dir, v), 0),
+  const ferris = [['ida', R.FI.f]].concat(R.conVuelta ? [['vuelta', R.FV.f]] : []).map(([dir, f]) => ({dir, f, eur: veh.reduce((t, v) => t + precioFerry(f, dir, v), 0),
     precios: veh.map(v => ({k: 'fer.' + f.id + '.' + dir + '.' + v.id, d: ferryDef(f, dir, v), eur: precioFerry(f, dir, v)}))}));
   const nVeh = veh.length, perros = veh.reduce((t, v) => t + v.perros, 0);
   const base = veh.reduce((t, v) => t + Rr[v.id].total - Rr[v.id].imp, 0);
@@ -615,7 +649,8 @@ function pintarTiempo(){
   const tl = seg(dF1, 'Ferry', '', `Salida y ferry ${R.FI.f.origen} → ${R.FI.f.puerto}: ~${num(dF1, 1)} días`).replace('<i ', '<i class="fer" ')
     + R.runs.map(r => { const d = (r.t1 - r.t0) * f; return seg(d, esc(nom(r.s)) + ' · ' + num(d, d < 10 ? 1 : 0) + ' d', `background:${colPais(r.s)}`,
       `${nom(r.s)}: ${fecha(addDays(S.salida, r.t0 * f))} – ${fecha(addDays(S.salida, r.t1 * f))} · ~${num(d, 1)} días · ${num(r.km)} km${r.puntos.length ? ' · paradas: ' + r.puntos.map(p => p.nombre.split(' · ')[0]).join(', ') : ' · de paso, sin paradas'}`); }).join('')
-    + seg(dF2, 'Ferry', '', `Ferry ${R.FV.f.puerto} → ${R.FV.f.origen} y regreso: ~${num(dF2, 1)} días`).replace('<i ', '<i class="fer" ');
+    + (R.conVuelta ? seg(dF2, 'Ferry', '', `Ferry ${R.FV.f.puerto} → ${R.FV.f.origen} y regreso: ~${num(dF2, 1)} días`).replace('<i ', '<i class="fer" ')
+      : seg(dF2, '', 'background:transparent', 'Fin del plan: la vuelta aún no está planificada'));
   const por = {}, orden = [];
   R.runs.forEach(r => { const d = (r.t1 - r.t0) * f;
     if (!por[r.s]) { por[r.s] = {d: 0, km: 0, n: 0, rangos: [], puntos: 0}; orden.push(r.s); }
@@ -660,7 +695,8 @@ function pintarKPIs(){
   const rojos = R.avisos.filter(a => a.rojo).length;
   el.innerHTML = `
     <div class="pp-kpi"><div class="l">Km por vehículo</div><div class="v">${num(kmT)}</div><div class="s">${num(kmT / Math.max(1, R.dias))} km de media al día${R.kmEU ? ' · ' + num(R.kmEU) + ' por Europa' : ''}</div></div>
-    <div class="pp-kpi ${dif > 0 ? 'alerta' : ''}"><div class="l">Días · regreso</div><div class="v">${num(R.dias)} días</div><div class="s">${fecha(addDays(S.salida, 0), true)} → <strong>${fecha(reg, true)}</strong><br>${dif > 0 ? num(dif) + ' días después' : num(-dif) + ' días antes'} del regreso previsto (${fecha(prev, true)})</div></div>
+    ${!R.conVuelta ? `<div class="pp-kpi"><div class="l">Días · fin del plan</div><div class="v">${num(R.dias)} días</div><div class="s">${fecha(addDays(S.salida, 0), true)} → <strong>${fecha(reg, true)}</strong> en ${esc((R.todos[R.todos.length - 1].nombre || '').split(' · ')[0])}<br><b>Vuelta sin planificar:</b> no cuenta km, días ni ferry de regreso. Añade puntos a la vuelta o elige la vuelta automática en el panel.</div></div>` : ''}
+    <div class="pp-kpi ${dif > 0 ? 'alerta' : ''}"${R.conVuelta ? '' : ' hidden'}><div class="l">Días · regreso</div><div class="v">${num(R.dias)} días</div><div class="s">${fecha(addDays(S.salida, 0), true)} → <strong>${fecha(reg, true)}</strong><br>${dif > 0 ? num(dif) + ' días después' : num(-dif) + ' días antes'} del regreso previsto (${fecha(prev, true)})</div></div>
     <div class="pp-kpi"><div class="l">Países</div><div class="v">${vis.length}</div><div class="s">con paradas · ${paso.length} más de paso · ${entradas} estancias en total (entrar y salir)</div></div>
     <div class="pp-kpi"><div class="l">Puntos</div><div class="v">${R.todos.length}</div><div class="s">${R.ida.length} a la ida · ${R.vuelta.length} a la vuelta · ${num(diasPuntos, 1).replace(/,0$/, '')} días parado</div></div>
     <div class="pp-kpi"><div class="l">Presupuesto total</div><div class="v">${B ? eur(B.total) : '—'}</div><div class="s">${B ? eur(B.total / Math.max(1, B.nPers)) + ' por persona · ' + eur(B.total / Math.max(1, R.dias)) + ' al día · <a href="#pp-bud">desglose</a>' : ''}</div></div>
@@ -782,10 +818,12 @@ function ctxXlsx(){
     return {s: r.s, k: veces[r.s], tipo: r.puntos.length ? 'visita' : 'transito', lab: r.puntos.length ? r.puntos.map(p => p.nombre.split(' · ')[0]).join(', ') : 'de paso', km: r.km, dias: Math.round(dias * 10) / 10, diasCalc: -1}; });
   const medio = h => Math.max(0.5, Math.ceil(h / 24 * 2) / 2);
   const FE = B.ferris.map(x => ({dir: x.dir, f: {...x.f, nota: x.f.nota || ''}, precios: x.precios.map(p => p.eur), diasFerry: medio(x.f.h)}));
+  // Sin vuelta planificada: una fila de ferry de vuelta a cero, para que la hoja siga teniendo las dos
+  if (!R.conVuelta) FE.push({dir: 'vuelta', f: {origen: '—', puerto: 'sin vuelta planificada', naviera: 'No se cuenta', nota: 'la vuelta aún no está en el plan', h: 0}, precios: B.veh.map(() => 0), diasFerry: 0});
   const euRows = B.filas.filter(x => x.eu).map(x => ({key: 'eu' + x.eu, n: x.n, nota: x.nota, km: x.kmBase, gk: x.gk, gd: x.gd}));
   const visOut = B.filas.filter(x => x.s && !x.sinVisado).map(x => ({s: x.s, eur: x.vis, n: x.visN, txt: x.visTxt, url: x.visUrl}));
   const tasOut = B.filas.filter(x => x.s).map(x => ({s: x.s, eur: x.tasa, n: x.entradas, txt: x.tasaTxt || 'Sin dato'}));
-  const res = {FE, euRows, ruta: {pas, o: [...new Set(R.runs.map(r => r.s))]}, rv: kmdia, rt: Math.max(50, +S.kmdia_t || 450), margen: f - 1, fijos: 0, factor: B.factor, desv: B.desv,
+  const res = {FE, trayectosPerro: R.conVuelta ? 2 : 1, euRows, ruta: {pas, o: [...new Set(R.runs.map(r => r.s))]}, rv: kmdia, rt: Math.max(50, +S.kmdia_t || 450), margen: f - 1, fijos: 0, factor: B.factor, desv: B.desv,
     visOut, tasOut, orden: [...new Set(R.runs.map(r => r.s))], salida: fecha(addDays(S.salida, 0), true), regreso: fecha(addDays(S.salida, R.dias), true)};
   const D = {vehiculos: BUD.vehiculos, params: BUD.params, perro_ferry: BUD.perro_ferry, ruta: {origen: CFG.origen, gas_sin_dato: BUD.gas_sin_dato}};
   return {D, V, res, PA: PAx};
@@ -804,7 +842,7 @@ function bajarCsv(){
   rows.push(['Total', ...B.veh.map(v => Math.round(B.Rr[v.id].total)), Math.round(B.total)]);
   rows.push(['Aval CPD inmovilizado (no suma)', ...B.veh.map(v => Math.round(v.aval)), Math.round(B.aval)]);
   rows.push([]); rows.push(['Viaje', S.nombre || 'Sin nombre']); rows.push(['Km por vehículo', Math.round(B.km)]); rows.push(['Días', R.dias]);
-  rows.push(['Salida', S.salida]); rows.push(['Regreso', addDays(S.salida, R.dias).toISOString().slice(0, 10)]);
+  rows.push(['Salida', S.salida]); rows.push([R.conVuelta ? 'Regreso' : 'Fin del plan (vuelta sin planificar)', addDays(S.salida, R.dias).toISOString().slice(0, 10)]);
   const csv = rows.map(r => r.map(c => /[;"\n]/.test(String(c)) ? '"' + String(c).replace(/"/g, '""') + '"' : c).join(';')).join('\n');
   descargar(new Blob(['﻿' + csv], {type: 'text/csv;charset=utf-8'}), nombreArchivo('csv'));
 }
@@ -832,7 +870,7 @@ function publicar(R){
       const prev = R.runs[i - 1], next = R.runs[i + 1], ps = r.puntos;
       return {s: r.s, f: r.s, n: nom(r.s), nf: nom(r.s), k: veces[r.s], tipo: ps.length ? 'visita' : 'transito',
         lab: ps.length ? ps.slice(0, 3).map(p => p.nombre.split(' · ')[0]).join(', ') + (ps.length > 3 ? ' y ' + (ps.length - 3) + ' más' : '') : '',
-        de: prev ? nom(prev.s) : 'ferry desde ' + R.FI.f.origen, a: next ? nom(next.s) : 'ferry a ' + R.FV.f.origen,
+        de: prev ? nom(prev.s) : 'ferry desde ' + R.FI.f.origen, a: next ? nom(next.s) : (R.conVuelta ? 'ferry a ' + R.FV.f.origen : 'fin del plan'),
         ent: iso(addDays(S.salida, r.t0 * f)), sal: iso(addDays(S.salida, r.t1 * f)), d: Math.round((r.t1 - r.t0) * f * 10) / 10, km: Math.round(r.km)};
     });
     const linea = [];
@@ -840,7 +878,7 @@ function publicar(R){
     R.tramos.forEach(t => t.pts.forEach(push));
     localStorage.setItem(RKEY, JSON.stringify({v: 1, fuente: 'puntos', nombre: (S.nombre || 'Viaje por puntos') + ' · por puntos', origen: CFG.origen, salida: S.salida,
       regreso: iso(addDays(S.salida, R.dias)), dias: R.dias, km: Math.round(R.kmTot + R.kmEU),
-      ida: R.FI.f.origen + ' → ' + R.FI.f.puerto, vuelta: R.FV.f.puerto + ' → ' + R.FV.f.origen, pasos, linea, hecho: new Date().toISOString()}));
+      ida: R.FI.f.origen + ' → ' + R.FI.f.puerto, vuelta: R.conVuelta ? R.FV.f.puerto + ' → ' + R.FV.f.origen : 'sin planificar', pasos, linea, hecho: new Date().toISOString()}));
   } catch(e) {}
 }
 function pintarWeb(){
@@ -1069,18 +1107,77 @@ function pintarRuta(){
     L.circleMarker([f.lat, f.lon], {pane: 'puntos', radius: 5, color: '#fff', weight: 1.5, fillColor: V_COL[v], fillOpacity: 1})
       .bindTooltip(esc(f.nombre) + ' · ' + esc(nom(f.pais)) + ' – ' + esc(nom(f.otro)) + ' · ' + V_TXT[v]).bindPopup(popFrontera(f), {maxWidth: 340, minWidth: 260}).addTo(CAPA_FR);
   });
-  const pts = [[R.FI.f, 'Llegada'], [R.FV.f, 'Salida']];
-  (R.FI.f.id === R.FV.f.id ? [[R.FI.f, 'Llegada y salida']] : pts).forEach(([f, txt]) =>
+  const pts = R.conVuelta ? [[R.FI.f, 'Llegada'], [R.FV.f, 'Salida']] : [[R.FI.f, 'Llegada']];
+  (R.conVuelta && R.FI.f.id === R.FV.f.id ? [[R.FI.f, 'Llegada y salida']] : pts).forEach(([f, txt]) =>
     L.marker(f.pos, {icon: L.divIcon({className: '', html: '<div class="pp-puerto">⛴</div>', iconSize: [20, 20], iconAnchor: [10, 10]})})
       .bindTooltip(`${txt}: ${esc(f.puerto)} (ferry ${esc(f.origen)})`).addTo(CAPA_FR));
 }
 
 // ------------------------------------------------------------------ panel
+// Km y días al volante del tramo que llega a un punto (o al ferry, id '@puerto'). Los días se
+// pueden escribir a mano: vacío = km ÷ km/día del tramo (el número gris).
+function tiempoTramo(id, lg, desde){
+  const man = S.tdias[id] != null && S.tdias[id] !== '';
+  const tt = `Días al volante desde ${desde}${lg.aprox ? ' (km aproximados)' : ''}. Vacío = km ÷ km/día (${num(lg.auto, 1)} d). Escribe otro número si ese tramo lo haréis en más o menos tiempo, por ejemplo 1 si es un día de tirón.`;
+  return `<span class="pp-km">${lg.aprox ? '~' : ''}${num(lg.km)} km · <input type="number" class="pp-td${man ? ' edited' : ''}" min="0.1" step="0.1" data-tdias="${esc(id)}" value="${man ? esc(S.tdias[id]) : ''}" placeholder="${num(lg.auto, 1)}" title="${esc(tt)}" aria-label="Días al volante hasta este punto" autocomplete="off" data-1p-ignore data-lpignore="true"> d al volante</span>`;
+}
+// Final de la vuelta: tramo al ferry de salida, o aviso de que la vuelta no cuenta todavía
+function pintarVuelta(){
+  const sel = $('pp-vauto'), fin = $('pp-fin'); if (!sel || !fin) return;
+  const hay = S.vuelta.length > 0;
+  sel.innerHTML = hay
+    ? `<option value="rapida">Último tramo al ferry: el más rápido</option><option value="corta">Último tramo al ferry: el de menos km</option>`
+    : `<option value="">Sin vuelta todavía: el viaje acaba en el último punto</option><option value="rapida">Vuelta automática: la más rápida</option><option value="corta">Vuelta automática: la de menos km</option>`;
+  sel.value = hay ? (S.vuelta_auto === 'corta' ? 'corta' : 'rapida') : S.vuelta_auto;
+  sel.title = hay ? 'Cómo ir del último punto de la vuelta al ferry de salida. «El más rápido»: la carretera que da el servidor de rutas. «El de menos km»: la más corta entre esa y sus alternativas (a veces son la misma).'
+    : 'Sin puntos en la vuelta, solo cuenta lo planificado: no se suman km, días ni ferry de regreso. Con «vuelta automática» se calcula la vuelta directa desde el último punto hasta el ferry de salida, como tramo de paso.';
+  $('pp-fer-vuelta').closest('.pp-row').hidden = !(R && R.conVuelta);
+  if (!R || !R.todos.length) { fin.innerHTML = ''; return; }
+  if (!R.conVuelta) { const u = R.todos[R.todos.length - 1];
+    fin.innerHTML = `<div class="pp-fin-txt"><b>El viaje acaba en ${esc((u.nombre || '').split(' · ')[0])}.</b> La vuelta no está planificada: no se cuentan sus km, días ni el ferry de regreso.</div>`; return; }
+  const lg = R.llegaPuerto, desde = R.vuelta.length ? 'el último punto de la vuelta' : 'el último punto de la ida';
+  fin.innerHTML = `<div class="pp-fin-fila"><span class="pp-n pp-fin-n" title="Ferry de salida">⛴</span><span class="pp-t"><strong>${R.autoVuelta ? 'Vuelta automática' : 'Al ferry'}: ${esc(R.FV.f.puerto)}</strong><small>${R.modoVuelta === 'corta' ? 'la de menos km' : 'la más rápida'}<button type="button" class="pp-modo${lg.paso ? ' paso' : ''}" data-modo="@puerto" title="Tramo hasta el ferry: ${lg.paso ? 'de paso, a ' + (S.kmdia_t || 450) + ' km/día. Toca para que sea de visita' : 'de visita, a ' + (S.kmdia || 250) + ' km/día. Toca para que sea de paso'}">${lg.paso ? 'tramo de paso' : 'tramo de visita'}</button>${tiempoTramo('@puerto', lg, desde)}</small></span></div>`;
+}
+// «Vuelta turística»: propone puntos de interés destacados cerca del camino de vuelta
+// (del último punto al ferry de salida) y los mete en la vuelta, en orden. Luego se editan como cualquier otro.
+function vueltaTuristica(){
+  if (!R || !R.todos.length) { msg('Añade antes puntos a la ida.'); return; }
+  const ini = posDe(R.todos[R.todos.length - 1]), fin = R.FV.f.pos;
+  // Camino: la carretera calculada al ferry si ya la hay; si no, la línea recta
+  let pts = R.conVuelta ? R.tramos.filter(x => x.alPuerto).flatMap(x => x.pts) : [];
+  if (pts.length < 2) pts = [ini, fin];
+  const acum = [0]; for (let i = 1; i < pts.length; i++) acum.push(acum[i - 1] + hav(pts[i - 1], pts[i]));
+  const largo = acum[acum.length - 1]; if (largo < 30) { msg('El último punto está casi en el puerto: no hay camino de vuelta en el que proponer paradas.'); return; }
+  const usados = new Set(S.ida.concat(S.vuelta)), radio = Math.min(60, Math.max(25, largo / 25));
+  // Más peso cuanto más destacado: imprescindible > alta / muy recomendable > media / recomendable; UNESCO suma un poco
+  const peso = p => { const b = /imprescindible/i.test(p.prio) ? 4 : /^alta$|muy recomendable/i.test(p.prio) ? 3 : /^media$|^recomendable$/i.test(p.prio) ? 2 : 0;
+    return b ? b + (/unesco/i.test(p.cat || '') ? 0.5 : 0) : 0; };
+  const cand = Object.values(PUNTOS).filter(p => peso(p) && !usados.has(p.id) && !/^4x4|ciudad · servicios/i.test(p.cat || '') && PA[p.pais] && !PA[p.pais].cf && !S.evitar.includes(p.pais)
+      && !((z => z && z.nivel === 'rojo')(zonaDe(p.lat, p.lon))))
+    .map(p => { let bd = Infinity, bt = 0;
+      for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], k = Math.cos(a[0] * Math.PI / 180);
+        const ax = a[1] * k, ay = a[0], bx = b[1] * k, by = b[0], px = p.lon * k, py = p.lat, dx = bx - ax, dy = by - ay;
+        const u = dx || dy ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))) : 0;
+        const d = Math.hypot(px - (ax + u * dx), py - (ay + u * dy)) * 111.2; if (d < bd) { bd = d; bt = acum[i - 1] + u * hav(a, b); } }
+      return {p, d: bd, t: bt}; })
+    .filter(x => x.d <= radio && x.t > 15 && x.t < largo - 15);
+  if (!cand.length) { msg(`No hay puntos de interés destacados a menos de ${num(radio)} km del camino de vuelta.`); return; }
+  // Uno por cada ~200 km de camino como mucho (máx. 8): en cada tramo, el más destacado y más cerca de la ruta
+  const n = Math.max(1, Math.min(8, Math.round(largo / 200))), trozo = largo / n, elegidos = [];
+  for (let k = 0; k < n; k++) { const en = cand.filter(x => x.t >= k * trozo && x.t < (k + 1) * trozo).sort((a, b) => peso(b.p) - peso(a.p) || a.d - b.d);
+    if (en.length) elegidos.push(en[0]); }
+  elegidos.sort((a, b) => a.t - b.t);
+  S.vuelta = S.vuelta.concat(elegidos.map(x => x.p.id));
+  elegidos.forEach(x => { if (!S.paises.includes(x.p.pais)) S.paises.push(x.p.pais); });
+  if (!S.vuelta_auto) S.vuelta_auto = 'rapida';
+  save(); calcular(); encuadrar();
+  msg(`Vuelta turística: ${elegidos.length} punto${elegidos.length === 1 ? '' : 's'} destacado${elegidos.length === 1 ? '' : 's'} a menos de ${num(radio)} km del camino (${elegidos.map(x => esc(x.p.nombre.split(' · ')[0])).join(', ')}). Quita o mueve los que no quieras.`);
+}
 function filas(m, lista, base){
   return lista.map((id, i) => {
     const p = punto(id); if (!p) return '';
     const d = S.dias[id], f = R && R.fechaPunto[id] != null ? fecha(addDays(S.salida, R.fechaPunto[id] * R.factor)) : '';
-    const lg = R && R.llega && R.llega[id], kmT = lg ? `<span class="pp-km" title="Desde el punto anterior${i + base === 0 ? ' (puerto de llegada)' : ''}: ${lg.aprox ? 'km aproximados, ' : ''}${num(lg.d, 1)} días al volante">${lg.aprox ? '~' : ''}${num(lg.km)} km · ${num(lg.d, 1)} d</span>` : '';
+    const lg = R && R.llega && R.llega[id], kmT = lg ? tiempoTramo(id, lg, i + base === 0 ? 'el puerto de llegada' : 'el punto anterior') : '';
     const perro = (p.perro === 'no' ? ' · <span style="color:#B43A3A">sin perro</span>' : '') + (p.rep ? ' · <b>otra vez</b>' : '');
     return `<li class="pp-it" data-id="${esc(id)}"><span class="pp-h" title="Arrastra para cambiar el orden o pasarlo a la otra mitad" aria-hidden="true">⠿</span><button type="button" class="pp-n" data-verpt="${esc(id)}" title="Centrar este punto en el mapa y marcarlo">${base + i + 1}</button>
       <span class="pp-t">${p.libre ? `<strong title="${esc(p.nombre)}">${esc(p.nombre)}</strong>` : `<button type="button" class="pp-ver" data-ficha="${esc(id)}" title="Ver la ficha de ${esc(p.nombre)}">${esc(p.nombre)}</button>`}<small>${esc(nom(p.pais))}${f ? ' · ~' + f : ''}${perro}<button type="button" class="pp-modo${S.paso[id] ? ' paso' : ''}" data-modo="${esc(id)}" title="Tramo que llega a este punto: ${S.paso[id] ? 'de paso, a ' + (S.kmdia_t || 450) + ' km/día. Toca para que sea de visita' : 'de visita, a ' + (S.kmdia || 250) + ' km/día. Toca para que sea de paso'}">${S.paso[id] ? 'tramo de paso' : 'tramo de visita'}</button>${kmT}</small></span>
@@ -1106,7 +1203,7 @@ function pintar(){
     $('pp-dias').textContent = num(R.dias);
     const ps = [...new Set(R.orden)];
     $('pp-np').textContent = ps.length;
-    $('pp-fechas').textContent = R.todos.length ? `Salida ${fecha(addDays(S.salida, 0), true)} · regreso ~${fecha(addDays(S.salida, R.dias), true)} · ferry ${R.FI.f.origen} → ${R.FI.f.puerto} y ${R.FV.f.puerto} → ${R.FV.f.origen}${R.kmEU ? ' · ' + num(R.kmEU) + ' km por Europa' : ''}` : '';
+    $('pp-fechas').textContent = R.todos.length ? `Salida ${fecha(addDays(S.salida, 0), true)} · ${R.conVuelta ? 'regreso' : 'fin del plan (sin vuelta)'} ~${fecha(addDays(S.salida, R.dias), true)} · ferry ${R.FI.f.origen} → ${R.FI.f.puerto}${R.conVuelta ? ` y ${R.FV.f.puerto} → ${R.FV.f.origen}` : ''}${R.kmEU ? ' · ' + num(R.kmEU) + ' km por Europa' : ''}` : '';
     const act = new Set(S.paises), totD = Object.values(R.diasPais).reduce((a, b) => a + b, 0) || 1;
     $('pp-tira').innerHTML = ps.map(s => `<i style="width:${(R.diasPais[s] || 0) / totD * 100}%;background:${colPais(s)}" title="${esc(nom(s))}: ~${num(R.diasPais[s] * R.factor, 1)} días"></i>`).join('');
     $('pp-paises').innerHTML = ps.map(s => `<span class="${act.has(s) ? '' : 'fuera'}" style="border-left:4px solid ${colPais(s)}">${esc(nom(s))} · ${num(R.kmPais[s] || 0)} km${R.entradas[s] > 1 ? ' · ' + R.entradas[s] + ' estancias' : ''}</span>`).join('');
@@ -1117,7 +1214,7 @@ function pintar(){
   }
   $('pp-salida').value = S.salida || CFG.salida; $('pp-kmdia').value = S.kmdia; if ($('pp-kmdiat')) $('pp-kmdiat').value = S.kmdia_t; $('pp-margen').value = S.margen;
   if (MAP) { estiloPaises(); pintarPuntos(); pintarSel(); pintarRuta(); pintar4x4(); }
-  pintarKPIs(); pintarTiempo(); pintarPresupuesto(); pintarWeb(); pintarEvitar();
+  pintarKPIs(); pintarTiempo(); pintarPresupuesto(); pintarWeb(); pintarEvitar(); pintarVuelta();
   paintViajes();
 }
 
@@ -1135,7 +1232,7 @@ function insertar(m, id){
 }
 function mover(id, destino){
   S.ida = S.ida.filter(x => x !== id); S.vuelta = S.vuelta.filter(x => x !== id);
-  if (destino === 'quitar') { if (S.libres[id]) delete S.libres[id]; delete S.dias[id]; }
+  if (destino === 'quitar') { if (S.libres[id]) delete S.libres[id]; delete S.dias[id]; delete S.tdias[id]; delete S.paso[id]; delete S.recto[id]; }
   else { const p = punto(id); if (p && p.pais && !S.paises.includes(p.pais) && PA[p.pais]) S.paises.push(p.pais); insertar(destino, id); }
   save(); if (MAP) MAP.closePopup(); calcular();
   const p = punto(id);
@@ -1213,7 +1310,7 @@ function puedeDejarBorrador(){
 }
 // Pone un viaje en la página (ya normalizado) y lo dibuja
 function abrirEstado(nuevo, aviso){
-  S = normaliza(nuevo); save(); clearTimeout(T_AUTO); ENCUADRE = false; FORM = null; ULT_GUARDADO = null;
+  S = normaliza(nuevo); save(); clearTimeout(T_AUTO); reiniciarHist(); ENCUADRE = false; FORM = null; ULT_GUARDADO = null;
   calcular(); encuadrar(); if (aviso) msg(aviso);
 }
 // Formulario de nombre, compartido por Guardar / Nuevo / Duplicar / Renombrar
@@ -1391,7 +1488,9 @@ document.addEventListener('click', e => {
     const dlg = rp.closest('dialog'); if (dlg) dlg.close();
     // Al final de esa mitad (junto al original no tendría sentido): se coloca arrastrando en la lista
     (m === 'ida' ? S.ida : S.vuelta).push(id); save(); MAP && MAP.closePopup(); calcular(); msg(`<b>${esc(b.nombre)}</b> otra vez, al final de la ${m}: arrástralo en la lista a su sitio. Días: 0 (cámbialo si te quedas).`); return; }
-  const mo = e.target.closest('[data-modo]'); if (mo) { const id = mo.dataset.modo; if (S.paso[id]) delete S.paso[id]; else S.paso[id] = true; save(); calcular(); return; }
+  const mo = e.target.closest('[data-modo]'); if (mo) { const id = mo.dataset.modo;
+    if (id === '@puerto') S.paso['@puerto'] = !(R && R.llegaPuerto && R.llegaPuerto.paso); else if (S.paso[id]) delete S.paso[id]; else S.paso[id] = true; save(); calcular(); return; }
+  if (e.target.closest('#pp-vturis')) { vueltaTuristica(); return; }
   const rc = e.target.closest('[data-recto]'); if (rc) { const id = rc.dataset.recto; if (S.recto[id]) delete S.recto[id]; else S.recto[id] = true; save(); calcular();
     msg(S.recto[id] ? 'Ese tramo va ahora por pista, en línea recta. Para seguir la pista de verdad, añade puntos «pasar por aquí» (clic derecho) y márcalos también con 〰.' : 'Ese tramo vuelve a buscar carretera.'); return; }
   const r4 = e.target.closest('[data-r4]'); if (r4) { const [id, m] = r4.dataset.r4.split('|'); meterRuta(id, m); return; }
@@ -1417,6 +1516,9 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.aviso != null) { e.preventDefault(); irAviso(R && R.avisos[+e.target.dataset.aviso]); } });
 document.addEventListener('change', e => {
+  const td = e.target.dataset.tdias;
+  if (td) { const v = String(e.target.value).replace(',', '.'); if (v === '' || !(parseFloat(v) > 0)) delete S.tdias[td]; else S.tdias[td] = Math.round(parseFloat(v) * 100) / 100; save(); calcular(); return; }
+  if (e.target.id === 'pp-vauto') { S.vuelta_auto = e.target.value; save(); calcular(); return; }
   const d = e.target.dataset.dias;
   if (d) { const v = e.target.value; if (v === '') delete S.dias[d]; else S.dias[d] = v; save(); calcular(); return; }
   if (e.target.id === 'pp-fer-ida') { S.fer_ida = e.target.value; save(); calcular(); }
@@ -1457,6 +1559,13 @@ $('pp-vform').addEventListener('submit', e => { e.preventDefault(); enviarForm()
 $('pp-vcancel').addEventListener('click', () => { FORM = null; paintViajes(); });
 $('pp-vnombre').addEventListener('keydown', e => { if (e.key === 'Escape' && FORM) { FORM = null; paintViajes(); } });
 $('pp-vnuevo').addEventListener('click', () => abrirForm('nuevo'));
+$('pp-deshacer').addEventListener('click', deshacer);
+$('pp-rehacer').addEventListener('click', rehacer);
+// Atajos de teclado (no cuando se escribe en un campo de texto)
+document.addEventListener('keydown', e => { if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  const tg = e.target, campo = tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)); if (campo) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); deshacer(); } else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); rehacer(); } });
 $('pp-vcopia').addEventListener('click', () => abrirForm('duplicar'));
 $('pp-vrenom').addEventListener('click', () => abrirForm('renombrar'));
 $('pp-viajes').addEventListener('change', paintViajes);
@@ -1517,7 +1626,7 @@ Promise.all([
   Object.values(FRPAR).flat().forEach(f => { const q = [f.lat, f.lon]; f.cerca = recPts(f.pais).concat(recPts(f.otro)).some(x => hav(q, x) <= 25); });
   GEO = g; prepGeo(g);
   cargarPropios();
-  iniciarMapa(); calcular();
+  iniciarMapa(); calcular(); reiniciarHist();
   cargarDet();
   window.__A27_PP = () => R; window.__A27_PP_MAP = () => MAP;
 }).catch(e => { msg('No se han podido cargar los datos de puntos: ' + esc(e && e.message || e)); });

@@ -94,6 +94,13 @@ CSS = """
 .pp-vact .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-soft)}
 .pp-vact b{font-size:14.5px}.pp-vact small{flex:1 1 100%;font-size:12px;color:var(--ink-soft)}
 .pp-vact.borrador{border-left-color:#B43A3A}
+.pp-hist{display:flex;gap:4px;margin-left:auto;text-transform:none;letter-spacing:0}.pp-hist .pp-b{font-size:11.5px;padding:2px 6px}
+.pp-td{width:44px;font:inherit;font-size:11.5px;padding:1px 3px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink);text-align:right}
+.pp-td.edited{border-color:var(--amber);background:var(--amber-bg)}
+.pp-fin:empty{display:none}.pp-fin{margin:6px 0 2px}
+.pp-fin-fila{display:grid;grid-template-columns:24px minmax(0,1fr);gap:6px;align-items:center;padding:6px 4px;border-top:1px dashed var(--line);font-size:13.5px}
+.pp-fin-fila .pp-t strong{white-space:normal}.pp-fin-n{background:#5F6B72!important}
+.pp-fin-txt{font-size:12.5px;color:var(--ink-soft);padding:7px 9px;border-radius:7px;background:var(--surface2);border-left:3px solid var(--amber)}
 .pp-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
 .pp-row label{font-size:12.5px;color:var(--ink-soft);display:flex;gap:6px;align-items:center}
 .pp-row select,.pp-row input{font:inherit;font-size:13px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
@@ -261,7 +268,8 @@ CRITERIO = [
     "Al añadir un punto se mete en el hueco de su mitad (ida o vuelta) donde menos km suma; «Ordenar por cercanía» rehace el orden de esa mitad. Se puede arrastrar cualquier punto, también de una mitad a la otra.",
     "Carretera: OSRM (OpenStreetMap), pedida al calcular y guardada en el navegador. Sin respuesta, línea recta × 1,25 (discontinua). Si el servidor da un rodeo de más del doble, se descarta y se avisa. Pistas que OpenStreetMap no enlaza (Hassi 75 – Zuérat) van dibujadas a mano con km aproximados.",
     "Km por país: la carretera se trocea y cada tramo cuenta en el país donde cae. Un roce de menos de 25 km sin paradas con otro país no cuenta como estancia.",
-    "Días = km ÷ km de conducción al día + días de cada punto (los de su ficha, editables) + ferris y carretera en Europa, más el margen. Las fechas por país salen de ese mismo reloj.",
+    "Días = km ÷ km de conducción al día + días de cada punto (los de su ficha, editables) + ferris y carretera en Europa, más el margen. Las fechas por país salen de ese mismo reloj. Los días al volante de cualquier tramo se pueden escribir a mano en la lista (por ejemplo, un día de tirón): entonces mandan sobre el cálculo por km.",
+    "Solo cuenta lo planificado: si la vuelta no tiene puntos, el viaje acaba en el último punto de la ida y no se suman km, días ni ferry de regreso. «Vuelta automática» la calcula directa hasta el ferry de salida como tramo de paso: «la más rápida» es la carretera que da el servidor de rutas y «la de menos km», la más corta entre esa y sus alternativas (a menudo coinciden). «Proponer una vuelta turística» mete en la vuelta puntos imprescindibles o de prioridad alta o media cerca de ese camino (uno cada ~200 km como mucho, el más destacado de cada trozo), para revisarlos a mano.",
     "Ferris: el de ida es el recomendado para el país del primer punto (Marruecos: GNV Barcelona–Tánger Med; Argelia: Valencia–Mostaganem; Túnez: Génova–Túnez); si no tiene ferry, el del país con ferry más cercano. Igual con la vuelta y el último punto. Se pueden elegir a mano en el panel.",
     "Zonas desaconsejadas: avisos del FCDO británico (rojo = todo viaje desaconsejado; naranja = solo esenciales) y los campamentos saharauis de Tinduf que desaconseja el MAEC, con límites aproximados donde el aviso habla de comarcas o líneas entre pueblos. En azul, zonas donde hace falta guía, agencia o autorización: el Gran Sur argelino (agencia autorizada; guía obligatorio en el Tassili, el Tadrart y el Hoggar) y en Túnez el Sáhara militar (autorización previa), el desierto al sur de Douz (guía) y la Mesa de Yugurta. Revisar siempre el MAEC antes de cada frontera.",
     "Los gastos compartidos no se reparten: cada vehículo paga su combustible, sus visados, su CPD, sus tasas, su ferry y la comida de quienes viajan en él. El perro va en el INEOS Grenadier.",
@@ -330,7 +338,7 @@ def render(FULL, navbar, VERSION):
       <div class="pp-row"><button type="button" class="pp-b" id="pp-exportar" title="Descarga un archivo .json con todos tus viajes y tus puntos propios. Sirve de copia de seguridad o para pasarlos a otro navegador con «Importar copia».">Descargar copia</button><label class="pp-b" style="cursor:pointer" title="Añade a «Mis viajes» los viajes de un archivo descargado con «Descargar copia». No borra ni cambia los que ya tienes: si un nombre coincide, el importado entra como «Nombre (2)».">Importar copia<input type="file" id="pp-importar" accept=".json,application/json" hidden></label><button type="button" class="pp-b" id="pp-traer" title="Crea un viaje nuevo en «Mis viajes» a partir del último viaje calculado en el Planificador clásico: en cada país toma los puntos de interés junto a su recorrido. El viaje abierto no se toca.">Traer del Planificador clásico</button></div>
     </div>
     <div class="pp-sec">
-      <h3 title="Resumen del viaje abierto: se recalcula solo con cada cambio">Tu viaje <span class="cnt" id="pp-nombre"></span></h3>
+      <h3 title="Resumen del viaje abierto: se recalcula solo con cada cambio">Tu viaje <span class="cnt" id="pp-nombre"></span><span class="pp-hist"><button type="button" class="pp-b" id="pp-deshacer" disabled>↶ Deshacer</button><button type="button" class="pp-b" id="pp-rehacer" disabled>↷ Rehacer</button></span></h3>
       <div class="pp-sum"><div title="Km totales por carretera, incluidos los de Europa hasta y desde el ferry"><b id="pp-km">0</b><span>km</span></div><div title="Días totales: conducción (km ÷ km/día) + días en cada punto + ferris, con el margen de Ajustes"><b id="pp-dias">0</b><span>días</span></div><div title="Países distintos que atraviesa la ruta (también los de solo paso)"><b id="pp-np">0</b><span>países</span></div></div>
       <div class="pp-eur"><b id="pp-total">—</b><span id="pp-total-sub"></span><a href="#pp-bud">Ver el desglose</a></div>
       <div class="pp-tira" id="pp-tira" aria-hidden="true" title="Reparto de los días entre países, en el orden del viaje. Pasa el ratón por cada color para ver el país."></div>
@@ -347,8 +355,10 @@ def render(FULL, navbar, VERSION):
     <div class="pp-sec pp-vuelta">
       <h3 title="Puntos de la subida, en el orden en que se visitan. Arrastra con ⠿ para cambiar el orden o pasarlos a la ida.">Vuelta <span class="cnt" id="pp-cnt-vuelta"></span></h3>
       <ol class="pp-lista" id="pp-lista-vuelta"></ol>
+      <div class="pp-fin" id="pp-fin"></div>
+      <div class="pp-row"><label class="full">Vuelta <select id="pp-vauto"></select></label></div>
       <div class="pp-row"><label class="full" title="Ferry de vuelta a Europa. «Automática» elige el recomendado para el país del último punto; elige uno a mano para forzarlo.">Salida <select id="pp-fer-vuelta"></select></label></div>
-      <div class="pp-row"><button type="button" class="pp-b" id="pp-ord-vuelta" title="Rehace el orden de toda la vuelta para que sume los menos km posibles. Cambia el orden que hayas puesto a mano.">Ordenar la vuelta por cercanía</button></div>
+      <div class="pp-row"><button type="button" class="pp-b" id="pp-ord-vuelta" title="Rehace el orden de toda la vuelta para que sume los menos km posibles. Cambia el orden que hayas puesto a mano.">Ordenar la vuelta por cercanía</button><button type="button" class="pp-b" id="pp-vturis" title="Propone puntos de interés destacados (imprescindibles, de prioridad alta o media; sin puntos 4x4 ni de servicios) cerca del camino entre tu último punto y el ferry de salida, uno cada ~200 km como mucho, y los añade a la vuelta en orden. Luego puedes quitar o mover los que no quieras.">✦ Proponer una vuelta turística</button></div>
     </div>
     <div class="pp-sec">
       <h3>En la web</h3>

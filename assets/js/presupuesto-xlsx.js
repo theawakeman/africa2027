@@ -121,7 +121,7 @@
       ['ritmo_v', 'Ritmo en países de parada', res.rv, 10, 'km/día', 'Estimación, contando los días de parada'],
       ['ritmo_t', 'Ritmo en países de paso', res.rt, 10, 'km/día', 'Estimación'],
       ['margen', 'Margen de días', res.margen, 11, '%', 'Fronteras, trámites, averías, lluvia'],
-      ['dias_ferry', 'Días de ferry (ida + vuelta)', fIda.diasFerry + fVu.diasFerry, 8, 'días', `${fIda.f.h} h + ${fVu.f.h} h de travesía`],
+      ['dias_ferry', fVu.diasFerry ? 'Días de ferry (ida + vuelta)' : 'Días de ferry (solo ida: vuelta sin planificar)', fIda.diasFerry + fVu.diasFerry, 8, 'días', `${fIda.f.h} h + ${fVu.f.h} h de travesía`],
       ['dias_fijos', 'Duración fija (0 = calcular)', res.fijos, 10, 'días', 'Si vale más de 0, sustituye a la duración calculada'],
       ['dias', 'Días de viaje', null, 13, 'días', 'Fórmula: días de la hoja Ruta × (1 + margen) + ferry, o la duración fija'],
       ['factor', 'Factor de ajuste de km', res.factor, 8, '×', 'Los km ya son por carretera (OSRM); 1 = sin ajuste'],
@@ -199,7 +199,7 @@
       ['Vehículo: CPD, tasas, seguros, mantenimiento', i => `${ref.cpd_libro(i)}+${ref.cpd_banco(i)}+'Tasas frontera'!D${tt}+${p('seguros')}+${p('mantenimiento')}`],
       ['Ferris (ida y vuelta)', i => `${ref.ferry_ida(i)}+${ref.ferry_vuelta(i)}`],
       ['Comida, noches y actividades', i => `${p('comida')}*${ref.personas(i)}*${p('dias')}+${p('noche')}*${p('dias')}+${p('parques')}*${ref.personas(i)}`],
-      ['Perro (comida, trámites y ferry)', i => `${ref.perros(i)}*(${p('perro_comida')}*${p('dias')}+${p('perro_tramites')}+2*${p('perro_ferry')})`],
+      ['Perro (comida, trámites y ferry)', i => `${ref.perros(i)}*(${p('perro_comida')}*${p('dias')}+${p('perro_tramites')}+${res.trayectosPerro || 2}*${p('perro_ferry')})`],
       ['Comunicaciones', i => `${p('comunicaciones')}*${p('dias')}/30.4`],
     ];
     const r0 = 5;
