@@ -366,7 +366,7 @@ def render(FULL, navbar, VERSION):
       <h3 title="Puntos de la bajada, en el orden en que se visitan. Arrastra con ⠿ para cambiar el orden o pasarlos a la vuelta.">Ida <span class="cnt" id="pp-cnt-ida"></span></h3>
       <div class="pp-row"><label class="full" title="Ferry de ida desde Europa. «Automática» elige el recomendado para el país del primer punto; elige uno a mano para forzarlo.">Llegada <select id="pp-fer-ida"></select></label></div>
       <ol class="pp-lista" id="pp-lista-ida"></ol>
-      <div class="pp-row"><button type="button" class="pp-b" id="pp-ord-ida" title="Rehace el orden de toda la ida para que sume los menos km posibles. Cambia el orden que hayas puesto a mano.">Ordenar la ida por cercanía</button></div>
+      <div class="pp-row"><button type="button" class="pp-b" id="pp-ord-ida" title="Rehace el orden de toda la ida para que sume los menos km posibles desde el puerto de llegada, sin entrar y salir de un mismo país más veces de las necesarias. Cambia el orden que hayas puesto a mano (se puede deshacer).">Ordenar la ida por cercanía</button></div>
     </div>
     <div class="pp-sec pp-vuelta">
       <h3 title="Puntos de la subida, en el orden en que se visitan. Arrastra con ⠿ para cambiar el orden o pasarlos a la ida.">Vuelta <span class="cnt" id="pp-cnt-vuelta"></span></h3>
@@ -374,7 +374,7 @@ def render(FULL, navbar, VERSION):
       <div class="pp-fin" id="pp-fin"></div>
       <div class="pp-row"><label class="full">Vuelta <select id="pp-vauto"></select></label></div>
       <div class="pp-row"><label class="full" title="Ferry de vuelta a Europa. «Automática» elige el recomendado para el país del último punto; elige uno a mano para forzarlo.">Salida <select id="pp-fer-vuelta"></select></label></div>
-      <div class="pp-row"><button type="button" class="pp-b" id="pp-ord-vuelta" title="Rehace el orden de toda la vuelta para que sume los menos km posibles. Cambia el orden que hayas puesto a mano.">Ordenar la vuelta por cercanía</button><button type="button" class="pp-b" id="pp-vturis" title="Propone puntos de interés destacados (imprescindibles, de prioridad alta o media; sin puntos 4x4 ni de servicios) cerca del camino entre tu último punto y el ferry de salida, uno cada ~200 km como mucho, y los añade a la vuelta en orden. Luego puedes quitar o mover los que no quieras.">✦ Proponer una vuelta turística</button></div>
+      <div class="pp-row"><button type="button" class="pp-b" id="pp-ord-vuelta" title="Rehace el orden de toda la vuelta para que sume los menos km posibles desde el último punto de la ida hasta el ferry de salida, sin entrar y salir de un mismo país más veces de las necesarias. Cambia el orden que hayas puesto a mano (se puede deshacer).">Ordenar la vuelta por cercanía</button><button type="button" class="pp-b" id="pp-vturis" title="Propone puntos de interés destacados (imprescindibles, de prioridad alta o media; sin puntos 4x4 ni de servicios) cerca del camino entre tu último punto y el ferry de salida, uno cada ~200 km como mucho, y los añade a la vuelta en orden. Luego puedes quitar o mover los que no quieras.">✦ Proponer una vuelta turística</button></div>
     </div>
     <div class="pp-sec">
       <h3>En la web</h3>

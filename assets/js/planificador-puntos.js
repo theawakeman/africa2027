@@ -1325,18 +1325,44 @@ function mover(id, destino){
   const p = punto(id);
   if (destino !== 'quitar' && p) msg(`<b>${esc(p.nombre)}</b> en la ${destino}.`);
 }
+// Orden más corto para recorrer unos puntos saliendo de «ini» y, si se da, acabando en «fin»
+// (vecino más cercano y luego 2-opt). Sin «fin», el último punto queda libre.
+// Orden más corto para recorrer unos puntos saliendo de «ini» y, si se da, acabando en «fin».
+// Prueba dos arranques (el vecino más cercano y el orden actual), mejora cada uno con 2-opt y
+// Or-opt y se queda con el mejor: así reordenar nunca empeora el orden que ya había.
+function rutaCorta(ids, ini, fin){
+  const P = id => posDe(punto(id)), Pa = id => (punto(id) || {}).pais, CRUCE = 400;
+  // Cada cambio de país cuenta como 400 km de más: cruzar una frontera de más es otra entrada (visado,
+  // tasas, horas de frontera), así que solo compensa si ahorra de verdad
+  const len = o => o.reduce((s, x, i) => s + hav(i ? P(o[i - 1]) : ini, P(x)) + (i && Pa(o[i - 1]) !== Pa(x) ? CRUCE : 0), 0) + (fin ? hav(P(o[o.length - 1]), fin) : 0);
+  const vecino = () => { let resto = ids.slice(), r = [], cur = ini, curP = null;
+    const d = x => hav(cur, P(x)) + (curP && curP !== Pa(x) ? CRUCE : 0);
+    while (resto.length) { resto.sort((a, b) => d(a) - d(b)); const x = resto.shift(); r.push(x); cur = P(x); curP = Pa(x); }
+    return r; };
+  // Mejora local: 2-opt (dar la vuelta a un trozo) y Or-opt (mover un trozo de 1 a 3 puntos a otro sitio,
+  // también al revés), hasta que ningún cambio acorte el trayecto
+  const mejora = r => {
+    let mej = len(r), cambio = true, v = 0;
+    while (cambio && v++ < 60) { cambio = false;
+      for (let i = 0; i < r.length - 1; i++) for (let j = i + 1; j < r.length; j++) {
+        const t = r.slice(0, i).concat(r.slice(i, j + 1).reverse(), r.slice(j + 1)), l = len(t);
+        if (l < mej - 1e-6) { r = t; mej = l; cambio = true; } }
+      for (let k = 1; k <= 3 && !cambio; k++) for (let i = 0; i + k <= r.length && !cambio; i++) {
+        const seg = r.slice(i, i + k), resto2 = r.slice(0, i).concat(r.slice(i + k));
+        for (let j = 0; j <= resto2.length && !cambio; j++) { if (j === i) continue;
+          for (const s of k > 1 ? [seg, seg.slice().reverse()] : [seg]) {
+            const t = resto2.slice(0, j).concat(s, resto2.slice(j)), l = len(t);
+            if (l < mej - 1e-6) { r = t; mej = l; cambio = true; break; } } } }
+    }
+    return r; };
+  const a = mejora(vecino()), b = mejora(ids.slice());
+  return len(b) <= len(a) ? b : a;
+}
+// Dónde empieza cada mitad: la ida, en el puerto de llegada; la vuelta, en el último punto de la ida
+const inicioDe = m => m === 'ida' ? R.FI.f.pos : (S.ida.length ? posDe(punto(S.ida[S.ida.length - 1])) : R.FI.f.pos);
 function ordenar(m){
   const lista = (m === 'ida' ? S.ida : S.vuelta).slice(); if (lista.length < 3) return;
-  const ini = m === 'ida' ? R.FI.f.pos : (S.ida.length ? posDe(punto(S.ida[S.ida.length - 1])) : R.FI.f.pos), fin = m === 'vuelta' ? R.FV.f.pos : null;
-  const P = id => posDe(punto(id));
-  let resto = lista.slice(), r = [], cur = ini;
-  while (resto.length) { resto.sort((a, b) => hav(cur, P(a)) - hav(cur, P(b))); const x = resto.shift(); r.push(x); cur = P(x); }
-  const len = o => o.reduce((s, x, i) => s + hav(i ? P(o[i - 1]) : ini, P(x)), 0) + (fin ? hav(P(o[o.length - 1]), fin) : 0);
-  let mej = len(r), cambio = true, v = 0;
-  while (cambio && v++ < 80) { cambio = false;
-    for (let i = 0; i < r.length - 1; i++) for (let j = i + 1; j < r.length; j++) {
-      const t = r.slice(0, i).concat(r.slice(i, j + 1).reverse(), r.slice(j + 1)), l = len(t);
-      if (l < mej - 1e-6) { r = t; mej = l; cambio = true; } } }
+  const r = rutaCorta(lista, inicioDe(m), m === 'vuelta' && R.conVuelta ? R.FV.f.pos : null);
   if (m === 'ida') S.ida = r; else S.vuelta = r;
   save(); calcular(); msg(`${m === 'ida' ? 'Ida' : 'Vuelta'} ordenada por cercanía.`);
 }
@@ -1351,12 +1377,17 @@ function cargarRecorrido(s, recId, m){
       const d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy)) * 111.2; if (d < bd) { bd = d; bt = acum[i - 1] + t * hav(a, b); } }
     return {p, d: bd, t: bt}; }).filter(x => x.d <= 20 && !S.ida.includes(x.p.id) && !S.vuelta.includes(x.p.id)).sort((a, b) => a.t - b.t);
   if (!cand.length) { msg('Ningún punto nuevo a menos de 20 km de ese recorrido.'); return; }
-  let ids = cand.map(x => x.p.id);
-  const lista = m === 'ida' ? S.ida : S.vuelta, ref = posDe(punto(lista[lista.length - 1])) || (m === 'ida' ? R.FI.f.pos : R.FV.f.pos);
-  if (hav(ref, posDe(punto(ids[ids.length - 1]))) < hav(ref, posDe(punto(ids[0])))) ids = ids.reverse();
+  // El recorrido de la ficha da los puntos, no el orden: se ordenan para que el trayecto sea el más
+  // corto saliendo del punto anterior de esa mitad (en la vuelta vacía, el último punto de la ida;
+  // antes se comparaba con el puerto de salida y el recorrido podía empezar por la otra punta).
+  // En la vuelta, además, el recorrido acaba por el lado del ferry de salida, que es hacia donde se sigue.
+  const lista = m === 'ida' ? S.ida : S.vuelta;
+  const ref = lista.length ? posDe(punto(lista[lista.length - 1])) : inicioDe(m);
+  // En la vuelta, lo que sigue es el camino hacia el ferry de salida: el recorrido acaba por el lado que mira hacia él
+  const ids = rutaCorta(cand.map(x => x.p.id), ref, m === 'vuelta' && R ? R.FV.f.pos : null);
   lista.push(...ids);
   save(); if (MAP) MAP.closePopup(); calcular();
-  msg(`${ids.length} puntos del recorrido ${esc(recId)} de ${esc(nom(s))} añadidos a la ${m}.`);
+  msg(`${ids.length} puntos del recorrido ${esc(recId)} de ${esc(nom(s))} añadidos a la ${m}, ordenados para el trayecto más corto desde ${esc((punto(lista[lista.length - ids.length - 1]) || {nombre: m === 'ida' ? 'el puerto' : 'el final de la ida'}).nombre.split(' · ')[0])}. Si quieres reordenar toda la ${m}, usa «Ordenar la ${m} por cercanía».`);
 }
 function alternarPais(s){
   if (!PA[s] || PA[s].isla) return;
