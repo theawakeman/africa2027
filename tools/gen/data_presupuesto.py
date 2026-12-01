@@ -13,7 +13,7 @@ Los países, el orden, los kilómetros y los días NO están aquí: están en
 data_ruta.py y se calculan en la propia página según los países que se marquen.
 """
 
-FECHA = "25 de septiembre de 2026"
+FECHA = "2 de octubre de 2026"
 
 from precios_auto import auto as _precios_auto
 
@@ -50,11 +50,11 @@ GPP_FECHA = AUTO.get("gpp_fecha", "21-09-2026") if AUTO else "21-09-2026"
 GASOIL = {
     "marruecos": (1.400, GPP, GPP_FECHA, ""),
     "sahara-occidental": (1.400, GPP, GPP_FECHA, "Precio de Marruecos. En Dajla y El Aaiún suele ser algo más barato por la desgravación del sur: sin dato publicado."),
-    "mauritania": (1.23, "https://infoplus.mr/fr/node/3855", "31-03-2026",
-                   "Precio oficial 56,3 MRU/l (563 ouguiyas antiguas) desde el 31-03-2026, convertido a ~45,8 MRU/€. GlobalPetrolPrices no lo publica en abierto."),
+    "mauritania": (1.36, "https://saharamedias.net/257527/", "02-06-2026",
+                   "Precio máximo oficial en Nuakchot 62,13 MRU/l (621,3 ouguiyas antiguas; Nuadibú 60,64) por la decisión 05/2026 de la Comisión Nacional de Hidrocarburos, desde el 02-06-2026; la prensa lo daba como vigente el 18-09-2026. Convertido a ~45,8 MRU/€. Fuente: prensa que reproduce la decisión oficial. GlobalPetrolPrices no lo publica en abierto."),
     "senegal": (1.153, GPP, GPP_FECHA, ""),
-    "gambia": (1.39, "https://thepoint.gm/africa/gambia/headlines/fuel-prices-go-up-in-gambia", "03-08-2026",
-               "Precio oficial 116,63 GMD/l desde el 03-08-2026, convertido a ~84 GMD/€."),
+    "gambia": (1.43, "https://gambiaj.com/economy/energy/gambia-announces-new-fuel-prices-for-september-amid-rising-global-oil-costs/", "01-09-2026",
+               "Precio oficial 120 GMD/l desde el 01-09-2026 (lo fija cada mes el Ministerio de Petróleo; el de octubre no estaba publicado el 02-10-2026), convertido a ~84 GMD/€. Fuente: prensa que cita al ministerio."),
     "guinea": (1.197, GPP, GPP_FECHA, ""),
     "costa-de-marfil": (1.108, GPP, GPP_FECHA, ""),
     "ghana": (1.303, GPP, GPP_FECHA, ""),
@@ -62,8 +62,8 @@ GASOIL = {
     "benin": (1.146, GPP, GPP_FECHA, "Precio oficial de estación. En la calle se vende gasóleo de contrabando nigeriano más barato y de calidad dudosa."),
     "nigeria": (1.204, GPP, GPP_FECHA, ""),
     "camerun": (1.265, GPP, GPP_FECHA, ""),
-    "congo": (round(500 * XOF_EUR, 3), "https://gouvernement.cg/hydrocarbures-le-prix-du-carburant-revu-a-la-hausse/", "31-01-2023",
-              "Último precio oficial localizado: 500 FCFA/l (enero de 2023). No se ha encontrado un cambio posterior, pero tampoco una confirmación de 2026."),
+    "congo": (round(625 * XOF_EUR, 3), "https://www.adiac-congo.com/content/carburant-la-pompe-des-inquietudes-sur-la-nouvelle-hausse-du-prix-de-lessence-154337", "15-07-2023",
+              "Último precio oficial localizado: 625 FCFA/l desde julio de 2023 (antes 500), según la agencia ADIAC en enero de 2024. No se ha encontrado un cambio posterior, pero tampoco una confirmación de 2026."),
     "rd-congo": (0.996, GPP, GPP_FECHA, "Media nacional; el Kongo Central (zona oeste) tiene su propia tarifa."),
     "angola": (0.400, GPP, GPP_FECHA, "El más barato de la ruta con diferencia: entrar y salir de Angola con los depósitos y bidones llenos."),
     "zambia": (1.205, GPP, GPP_FECHA, ""),
@@ -121,23 +121,23 @@ VISADOS = {
     "benin": (50, "50 € · eVisa 30 días, una entrada (tarifa publicada en 2020)", "https://evisa.bj/articles/les-couts-des-visas-dentree-au-benin/8c948600-ca08-443e-bac9-33aae6583b54"),
     "nigeria": (250, "~250 € · eVisa de una entrada, 30 días", _MAEC + "Nigeria"),
     "camerun": (153, "153 € · eVisa normal (exprés 230 €)", "https://ambacamespagne.com/web/en/visa/"),
-    "congo": (110, "110 € · 91 días, una entrada, en la embajada de París. Fuente no oficial (agencia)", _MAEC + "Congo"),
+    "congo": (110, "110 € · 91 días, una entrada, en la embajada de París. Importe de fuente no oficial (agencia): el MAEC solo confirma que se tramita en París", _MAEC + "Rep%C3%BAblica%20del%20Congo"),
     "rd-congo": (200, "200 € · 3 meses, una entrada, en persona en Madrid. Validez desde la emisión: con salida en enero no llega a la subida de junio", "https://ambardcmadrid.com/visa/"),
-    "malaui": (round(100 * USD_EUR), "100 USD · la exención de 2024 se revocó el 02-01-2026; importe del MAEC de 2022", "https://apta-africa.org/2026/01/14/malawi-visa-update/"),
-    "tanzania": (round(50 * USD_EUR), "50 USD · eVisa. Dos si se entra otra vez al volver de Kenia", _MAEC + "Tanzania"),
+    "malaui": (round(50 * USD_EUR), "50 USD una entrada · eVisa o a la llegada (MAEC y portal oficial evisa.gov.mw, 09-11-2026; el eVisa suma una comisión de gestión). La exención de 2024 se revocó el 02-01-2026", _MAEC + "Malawi"),
+    "tanzania": (round(50 * USD_EUR), "50 USD · eVisa. Dos si se entra otra vez al volver de Kenia. Aparte, desde el 01-10-2026 seguro de viaje obligatorio para Tanzania continental: 44 USD, hasta 92 días (MAEC, 30-09-2026), no incluido en el importe", _MAEC + "Tanzania"),
     "kenia": (round(30 * USD_EUR), "30 USD · eTA de una entrada", "https://etakenya.go.ke/faqs"),
     "mozambique": (9, "Sin visado (30 días), pero ETA obligatorio: ~650 MZN según fuente no oficial", _MAEC + "Mozambique"),
     "zimbabue": (round(30 * USD_EUR), "30 USD · en frontera (KAZA Zambia + Zimbabue: 50 USD)", _MAEC + "Zimbabue"),
     "namibia": (78, "1.600 NAD · eVisa o en frontera", _MAEC + "Namibia"),
     # Resto de países (solo cuentan si la ruta pasa por ellos).
-    "sierra-leona": (round(80 * USD_EUR), "~80 USD de referencia (visado a la llegada, 2026). Por tierra hace falta visado consular previo: importe por confirmar", "https://globe2me.com/blog/visa-sierra-leone"),
+    "sierra-leona": (round(80 * USD_EUR), "80 USD una entrada (160 USD múltiple) · eVisa oficial para pasaporte español, 09-11-2026. La FAQ del eVisa dice que se expide «en el aeropuerto o la frontera», pero el MAEC solo cita Lungi: confirmar por tierra", "https://www.evisa.sl/"),
     "liberia": (100, "100 € una entrada · 200 € múltiple (MAEC). No sirve el e-visa del aeropuerto para la frontera terrestre", _MAEC + "Liberia"),
     "gabon": (110, "Tasa consular 109,60 € en París según agencia, sin gestión. El eVisa solo vale llegando en avión", "https://www.visatravel.fr/en/visas/gabon/"),
     "uganda": (round(50 * USD_EUR), "50 USD · eVisa de una entrada", "https://immigration.go.ug/services/tourist-visa"),
     "ruanda": (round(50 * USD_EUR), "50 USD una entrada · 70 USD múltiple (MAEC)", _MAEC + "Ruanda"),
     "guinea-ecuatorial": (105, "105 € · eVisa previa", _MAEC + "Guinea%20Ecuatorial"),
     "etiopia": (round(82 * USD_EUR), "82 USD · eVisa 30 días; pensada para el aeropuerto, confirmar en frontera terrestre", _MAEC + "Etiop%C3%ADa"),
-    "egipto": (round(30 * USD_EUR), "30 USD · a la llegada", _MAEC + "Egipto"),
+    "egipto": (round(36 * USD_EUR), "36 USD a la llegada (30 de tasa + 6 de gestión; MAEC, 09-11-2026) · también eVisa", _MAEC + "Egipto"),
     "yibuti": (round(23 * USD_EUR), "23 USD estancia corta (12 USD tránsito) · eVisa", "https://www.evisa.gouv.dj/"),
     "argelia": (65, "~65 € · presencial en Madrid; confirmar tarifa", _MAEC + "Argelia"),
     "chad": (134, "134 € según agencia (tasa oficial sin publicar) · solo eVisa desde mayo de 2026", _MAEC + "Chad"),

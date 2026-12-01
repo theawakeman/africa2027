@@ -1,8 +1,8 @@
-const VERSION = 'a27-20261201-1930';
+const VERSION = 'a27-20261201-1936';
 const PRECACHE = {
 "./cpd/": "09638ee451",
 "./documentacion/": "520eaa9afc",
-"./": "ee3dc9e9f1",
+"./": "2f32bf669e",
 "./mapa/": "1a7e1bae3e",
 "./paises/angola/historia/": "ad0e5f3409",
 "./paises/angola/": "9d5ec593cf",
@@ -115,9 +115,9 @@ const PRECACHE = {
 "./paises/zimbabue/historia/": "42cfbbefb2",
 "./paises/zimbabue/": "1e0ae7cd94",
 "./perro/": "140bded05b",
-"./planificador-clasico/": "8908e3a5c4",
+"./planificador-clasico/": "aba529ace3",
 "./planificador-puntos/": "cd0f238d11",
-"./planificador/": "1a7c3be018",
+"./planificador/": "7fd731c6fa",
 "./presupuesto/": "f505d943bd",
 "./visados/": "a266ab20df",
 "./assets/css/site.css?v=3cac24495c": "3cac24495c",
