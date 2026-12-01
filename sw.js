@@ -1,8 +1,8 @@
-const VERSION = 'a27-20261130-1701';
+const VERSION = 'a27-20261201-1930';
 const PRECACHE = {
 "./cpd/": "09638ee451",
 "./documentacion/": "520eaa9afc",
-"./": "56dacd0763",
+"./": "ee3dc9e9f1",
 "./mapa/": "1a7e1bae3e",
 "./paises/angola/historia/": "ad0e5f3409",
 "./paises/angola/": "9d5ec593cf",
@@ -117,7 +117,7 @@ const PRECACHE = {
 "./perro/": "140bded05b",
 "./planificador-clasico/": "8908e3a5c4",
 "./planificador-puntos/": "cd0f238d11",
-"./planificador/": "9176f95519",
+"./planificador/": "1a7c3be018",
 "./presupuesto/": "f505d943bd",
 "./visados/": "a266ab20df",
 "./assets/css/site.css?v=3cac24495c": "3cac24495c",
@@ -131,7 +131,7 @@ const PRECACHE = {
 "./assets/js/map.js?v=29484ec2a4": "29484ec2a4",
 "./assets/js/pdi-detalle.json": "fa7790481d",
 "./assets/js/perromap.js?v=54b952ce88": "54b952ce88",
-"./assets/js/planificador-puntos.js?v=4fb5a7358a": "4fb5a7358a",
+"./assets/js/planificador-puntos.js?v=76b4fcfd73": "76b4fcfd73",
 "./assets/js/planificador-puntos.json": "be9516f90a",
 "./assets/js/presupuesto-xlsx.js?v=6cb35d90f7": "6cb35d90f7",
 "./assets/js/presupuesto.js?v=5ae41123c1": "5ae41123c1",

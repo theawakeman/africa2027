@@ -25,26 +25,40 @@ const raiz = SC ? SC.getAttribute('src').split('assets/js/')[0] : '../';
 
 // ------------------------------------------------------------------ estado
 const KEY = 'a27pp-estado-v1', VKEY = 'a27pp-viajes-v1';
-const VACIO = () => ({paises: [], evitar: [], ida: [], vuelta: [], libres: {}, dias: {}, fer_ida: '', fer_vuelta: '', salida: CFG.salida, kmdia: CFG.ritmo_v || 250, kmdia_t: CFG.ritmo_t || 450, margen: 10, nombre: ''});
+// recto: puntos a los que se llega «por pista», a mano y en línea recta
+// paso:  puntos a los que se llega por un tramo «de paso» (más km al día)
+const VACIO = () => ({paises: [], evitar: [], ida: [], vuelta: [], libres: {}, dias: {}, recto: {}, paso: {}, fer_ida: '', fer_vuelta: '', salida: CFG.salida, kmdia: CFG.ritmo_v || 250, kmdia_t: CFG.ritmo_t || 450, margen: 10, nombre: ''});
+// Todo viaje que entra en la página (al abrir, crear, importar o traer) pasa por aquí:
+// rellena lo que falte para que ningún campo quede sin definir (antes, «Empezar de cero»
+// dejaba sin «recto» ni «paso» y el primer punto que se añadía rompía la página).
+function normaliza(o){
+  const s = Object.assign(VACIO(), (o && typeof o === 'object') ? JSON.parse(JSON.stringify(o)) : {});
+  ['paises', 'evitar', 'ida', 'vuelta'].forEach(k => { if (!Array.isArray(s[k])) s[k] = []; });
+  ['libres', 'dias', 'recto', 'paso'].forEach(k => { if (!s[k] || typeof s[k] !== 'object' || Array.isArray(s[k])) s[k] = {}; });
+  if (!s.kmdia) s.kmdia = CFG.ritmo_v || 250;
+  if (!s.kmdia_t) s.kmdia_t = CFG.ritmo_t || 450;
+  if (typeof s.nombre !== 'string') s.nombre = '';
+  return s;
+}
 let S;
-try { S = Object.assign(VACIO(), JSON.parse(localStorage.getItem(KEY) || '{}') || {}); } catch(e) { S = VACIO(); }
-if (!Array.isArray(S.evitar)) S.evitar = [];
-if (!S.recto || typeof S.recto !== 'object') S.recto = {};   // puntos a los que se llega «por pista», a mano y en línea recta
-if (!S.paso || typeof S.paso !== 'object') S.paso = {};       // puntos a los que se llega por un tramo «de paso» (más km al día)
-if (!S.kmdia_t) S.kmdia_t = CFG.ritmo_t || 450;
-// Cada cambio se guarda al momento como viaje en curso y, si el viaje tiene nombre, también
-// en «Mis viajes» (sin tener que pulsar Guardar). El segundo guardado va con un pequeño retardo
-// para llevar ya los km y días recalculados.
-let T_AUTO = null;
+try { S = normaliza(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch(e) { S = VACIO(); }
+// Si el viaje abierto se borró de «Mis viajes» (en esta u otra pestaña), queda como viaje sin nombre
+if (S.nombre && !leerV()[S.nombre]) S.nombre = '';
+// Cada cambio se guarda al momento como viaje abierto y, si el viaje tiene nombre, también
+// en «Mis viajes» (sin tener que pulsar nada). El segundo guardado va con un pequeño retardo
+// para llevar ya los km y días recalculados; antes de cambiar de viaje o cerrar la página
+// se fuerza (guardarYa) para no perder el último cambio.
+let T_AUTO = null, ULT_GUARDADO = null;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {}
   clearTimeout(T_AUTO); T_AUTO = setTimeout(autoGuardar, 700); };
 function autoGuardar(){
   if (!S.nombre) return;
   const V = leerV(); if (!V[S.nombre]) return;
   if (JSON.stringify(V[S.nombre].S) === JSON.stringify(S)) return;
-  V[S.nombre] = {S: JSON.parse(JSON.stringify(S)), fecha: new Date().toISOString(), r: R ? {km: Math.round(R.kmTot), dias: R.dias} : V[S.nombre].r};
-  if (escV(V)) { const g = $('pp-gact-t'); if (g) { g.textContent = '✓ guardado ' + new Date().toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'}); } }
+  V[S.nombre] = {S: JSON.parse(JSON.stringify(S)), fecha: new Date().toISOString(), r: R ? {km: Math.round(R.kmTot + R.kmEU), dias: R.dias} : V[S.nombre].r};
+  if (escV(V)) { ULT_GUARDADO = new Date(); const g = $('pp-vest'); if (g) g.textContent = '✓ guardado a las ' + ULT_GUARDADO.toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'}); }
 }
+const guardarYa = () => { clearTimeout(T_AUTO); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} autoGuardar(); };
 function msg(t){ const m = $('pp-msg'); m.innerHTML = t; m.hidden = !t; clearTimeout(msg.t); if (t) msg.t = setTimeout(() => { m.hidden = true; }, 4500); }
 
 // ------------------------------------------------------------------ datos
@@ -195,7 +209,7 @@ function popFrontera(f){
     <span class="pp-vd" style="border-left-color:${V_COL[v]}"><b>${esc(V_TXT[v])}</b>${f.verif ? ' · comprobado el ' + esc(f.verif.fecha) : ''}</span>
     ${f.verif ? `<p>${esc(f.verif.r)}</p>` : '<p>Sin comprobación con fuentes: no se usa para calcular la ruta si hay otro puesto.</p>'}
     ${fu.length ? `<div class="pp-fu"><b>Fuentes</b>${fu.map(x => `<a href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.t || x.u)}</a>${x.d ? ' <small>(' + esc(x.d) + ')</small>' : ''}`).join('')}</div>` : ''}
-    <div class="acc"><button type="button" class="pp-b big ida" data-fradd="ida|${esc(f.id)}">+ Ida</button><button type="button" class="pp-b big vuelta" data-fradd="vuelta|${esc(f.id)}">+ Vuelta</button></div>
+    <div class="acc"><button type="button" class="pp-b big ida" data-fradd="ida|${esc(f.id)}" title="Cruzar por este puesto en la ida: se mete en el viaje como punto obligado">+ Ida</button><button type="button" class="pp-b big vuelta" data-fradd="vuelta|${esc(f.id)}" title="Cruzar por este puesto en la vuelta: se mete en el viaje como punto obligado">+ Vuelta</button></div>
     <a href="${raiz}${esc(f.ficha)}" target="_blank" rel="noopener">Ver en la ficha del país</a></div>`;
 }
 function puesto(x, y, desde, hacia){
@@ -254,16 +268,16 @@ function cruza(pts){
 }
 function popRuta(r){
   const en = Object.values(S.libres).some(l => l.r4 === r.id && S.ida.concat(S.vuelta).some(x => S.libres[x] === l));
-  const acc = en ? '<div class="acc"><b>En tu viaje</b></div>' : `<div class="acc"><button type="button" class="pp-b big ida" data-r4="${esc(r.id)}|ida">+ Ida</button><button type="button" class="pp-b big vuelta" data-r4="${esc(r.id)}|vuelta">+ Vuelta</button></div>`;
+  const acc = en ? '<div class="acc"><b>En tu viaje</b></div>' : `<div class="acc"><button type="button" class="pp-b big ida" data-r4="${esc(r.id)}|ida" title="Mete esta ruta entera en la ida (su inicio y su final), en el sentido y el hueco que menos km suman">+ Ida</button><button type="button" class="pp-b big vuelta" data-r4="${esc(r.id)}|vuelta" title="Mete esta ruta entera en la vuelta (su inicio y su final), en el sentido y el hueco que menos km suman">+ Vuelta</button></div>`;
   if (r.gpx) { const c = cruza(r.pts);
     return `<div class="pp-pop"><strong>${esc(r.nombre)}</strong><div class="meta">GPX importado · ${num(r.km)} km · ${r.pts.length} puntos</div>
       <p class="pp-r4">Países: ${Object.entries(c.km).sort((a, b) => b[1] - a[1]).map(([s, k]) => esc(nom(s)) + ' ' + num(k) + ' km').join(', ') || '—'}</p>
       ${c.zonas.length ? `<p class="pp-r4">Cruza: ${c.zonas.map(z => `<span class="pp-zona ${z.nivel}">${esc(z.nombre)}</span>`).join(' ')}</p>` : ''}
-      ${acc}<div class="lnk"><button type="button" class="a27-popup-expand" data-gpxq="${esc(r.id)}">Quitar el GPX</button></div></div>`; }
+      ${acc}<div class="lnk"><button type="button" class="a27-popup-expand" data-gpxq="${esc(r.id)}" title="Borra este GPX de este navegador">Quitar el GPX</button></div></div>`; }
   return `<div class="pp-pop"><strong>${esc(r.nombre)}</strong><div class="meta">Ruta 4x4 · ${esc(nom(r.pais))} · ~${num(r.km)} km · ${num(r.dias, 1)} d · ${esc(r.dificultad)}</div>
     <span class="pp-zona ${r.estado === 'desaconsejada' ? 'rojo' : r.estado === 'recomendada' ? '' : 'naranja'}">${esc(r.estado)}</span> <span class="pp-r4">${esc(G_TXT[r.guia] || r.guia || '')}${r.perro ? ' · perro: ' + esc({si: 'sí', condiciones: 'con condiciones', no: 'no', sin_dato: 'sin dato'}[r.perro] || r.perro) : ''}</span>
     <p class="pp-r4">${esc(r.desc)}</p>${r.riesgos ? `<p class="pp-r4"><b>Riesgos:</b> ${esc(r.riesgos)}</p>` : ''}
-    ${acc}<div class="lnk"><button type="button" class="a27-popup-expand" data-foto4="${esc(r.pais)}|rx|${esc(r.id.split('-rx').pop())}|${esc(r.nombre)}" data-raiz="${raiz}">Añadir fotos</button><a href="${raiz}${esc(r.ficha)}" target="_blank" rel="noopener">Ver en la ficha</a>${r.wikiloc ? `<a href="${esc(r.wikiloc)}" target="_blank" rel="noopener">Wikiloc de la zona</a>` : ''}</div></div>`;
+    ${acc}<div class="lnk"><button type="button" class="a27-popup-expand" data-foto4="${esc(r.pais)}|rx|${esc(r.id.split('-rx').pop())}|${esc(r.nombre)}" data-raiz="${raiz}" title="Añade tus fotos a este sitio 4x4 (se guardan en este navegador)">Añadir fotos</button><a href="${raiz}${esc(r.ficha)}" target="_blank" rel="noopener">Ver en la ficha</a>${r.wikiloc ? `<a href="${esc(r.wikiloc)}" target="_blank" rel="noopener">Wikiloc de la zona</a>` : ''}</div></div>`;
 }
 let CAPA_4 = null;
 function pintar4x4(){
@@ -278,7 +292,7 @@ function pintar4x4(){
   if (ver) Object.keys(GPX).forEach(id => dib(ruta4(id), '#7B3FA0'));
   const ul = $('pp-gpx'); if (ul) { const ks = Object.keys(GPX);
     $('pp-gpx-n').textContent = ks.length ? ks.length + '' : '';
-    ul.innerHTML = ks.map(id => `<li><span><button type="button" class="pp-ver" data-gpxver="${esc(id)}">${esc(GPX[id].nombre)}</button><small>${num(GPX[id].km)} km</small></span><button type="button" class="pp-b ida" data-r4="${esc(id)}|ida" title="Meter en la ida">+ Ida</button><button type="button" class="pp-b vuelta" data-r4="${esc(id)}|vuelta" title="Meter en la vuelta">+ Vuelta</button><button type="button" class="pp-b x" data-gpxq="${esc(id)}" title="Quitar">✕</button></li>`).join(''); }
+    ul.innerHTML = ks.map(id => `<li><span><button type="button" class="pp-ver" data-gpxver="${esc(id)}" title="Ver este GPX en el mapa">${esc(GPX[id].nombre)}</button><small>${num(GPX[id].km)} km</small></span><button type="button" class="pp-b ida" data-r4="${esc(id)}|ida" title="Meter en la ida">+ Ida</button><button type="button" class="pp-b vuelta" data-r4="${esc(id)}|vuelta" title="Meter en la vuelta">+ Vuelta</button><button type="button" class="pp-b x" data-gpxq="${esc(id)}" title="Quitar">✕</button></li>`).join(''); }
 }
 function leerGPX(file){
   file.text().then(txt => {
@@ -357,7 +371,9 @@ function cruceIlegal(pts, perm, fws){
 
 // ------------------------------------------------------------------ la ruta
 let R = null;
-function calcular(){
+// Si algo falla al recalcular, avisar en pantalla en vez de dejar la página a medias en silencio
+function calcular(){ try { calcular0(); } catch(e) { if (window.console) console.error(e); msg('Ha fallado el cálculo del viaje (' + esc(e && e.message || e) + '). Recarga la página; si se repite, avisa.'); } }
+function calcular0(){
   const ida = S.ida.map(punto).filter(Boolean), vuelta = S.vuelta.map(punto).filter(Boolean);
   const todos = ida.concat(vuelta);
   const FI = ferrisDe('ida', todos[0] ? [todos[0].lat, todos[0].lon] : null), FV = ferrisDe('vuelta', todos.length ? [todos[todos.length - 1].lat, todos[todos.length - 1].lon] : null);
@@ -667,7 +683,7 @@ function irAviso(a){
 }
 function pintarEvitar(){
   const el = $('pp-evitar'); if (!el) return;
-  el.innerHTML = S.evitar.length ? S.evitar.map(s => `<span>${esc(nom(s))} <button type="button" class="pp-b x" data-evitar="${s}" aria-label="Dejar de evitar ${esc(nom(s))}">✕</button></span>`).join('') : '<span class="pp-ayuda">Ninguno</span>';
+  el.innerHTML = S.evitar.length ? S.evitar.map(s => `<span>${esc(nom(s))} <button type="button" class="pp-b x" data-evitar="${s}" aria-label="Dejar de evitar ${esc(nom(s))}" title="Dejar de evitar ${esc(nom(s))}: la ruta podrá volver a pasar por él">✕</button></span>`).join('') : '<span class="pp-ayuda">Ninguno</span>';
   const sel = $('pp-evitar-add');
   if (sel && !sel.__lleno) { sel.innerHTML = '<option value="">Evitar un país…</option>' + Object.keys(PA).filter(s => !PA[s].isla && PA[s].pos).sort((a, b) => nom(a).localeCompare(nom(b), 'es')).map(s => `<option value="${s}">${esc(nom(s))}</option>`).join(''); sel.__lleno = true; }
 }
@@ -691,7 +707,7 @@ function pintarPresupuesto(){
   const hay = R.todos.length > 0;
   $('pp-total').textContent = hay ? eur(B.total) : '—';
   $('pp-total-sub').textContent = hay ? `${eur(B.total / Math.max(1, B.nPers))} por persona · ${eur(B.total / Math.max(1, R.dias))} al día` : 'Añade puntos para calcularlo';
-  if (!hay) { $('pp-bud').hidden = true; return; }
+  if (!hay) { $('pp-bud').hidden = true; pintarComparar(); return; }
   $('pp-bud').hidden = false;
   const aj = (k, v, d, step, w, ph) => `<input type="number" min="0" step="${step}" value="${ph ? (k in B.A ? esc(B.A[k]) : '') : +(+v).toFixed(2)}" ${ph ? `placeholder="${esc(ph)}"` : ''} data-aj="${k}" data-def="${ph ? '' : d}" class="${k in B.A ? 'edited' : ''}" style="width:${w || 74}px" autocomplete="off" data-1p-ignore data-lpignore="true">`;
   const host = u => (String(u || '').match(/^https?:\/\/(?:www\.)?([^/]+)/) || [, ''])[1];
@@ -806,7 +822,9 @@ const RKEY = 'a27-ruta-resumen', FUENTE = 'a27-ruta-fuente', CIFRAS = 'a27-plan-
 // Por defecto la web usa este viaje; solo deja de hacerlo si se desmarca la casilla (o se pide desde el Planificador clásico)
 const usaWeb = () => { try { return localStorage.getItem(FUENTE) !== 'planificador'; } catch(e) { return true; } };
 function publicar(R){
-  if (!usaWeb() || !R.todos.length) return;
+  if (!usaWeb()) return;
+  // Viaje vacío: la web deja de mostrar el anterior (antes se quedaba el último viaje con puntos)
+  if (!R.todos.length) { try { localStorage.removeItem(RKEY); } catch(e) {} return; }
   try {
     const iso = d => d.toISOString().slice(0, 10), f = R.factor, veces = {};
     const pasos = R.runs.map((r, i) => {
@@ -833,6 +851,7 @@ function pintarWeb(){
 function pintarComparar(){
   const el = $('pp-comp'); if (!el) return;
   let C = null; try { C = JSON.parse(localStorage.getItem(CIFRAS) || 'null'); } catch(e) { C = null; }
+  if (C && (!R || !R.todos.length)) { el.innerHTML = '<p class="pp-ayuda">Añade puntos a este viaje para compararlo con el del Planificador clásico.</p>'; return; }
   if (!C || !R || !R.bud || !R.todos.length) { el.innerHTML = C ? '' : '<p class="pp-ayuda">Abre el <a href="' + raiz + 'planificador-clasico/">Planificador clásico</a> una vez y aquí verás la comparación.</p>'; return; }
   const yo = {km: R.kmTot + R.kmEU, dias: R.dias, total: R.bud.total};
   const dif = (a, b, fmt) => { const d = a - b; return Math.abs(d) < 0.5 ? '<span class="ig">igual</span>' : `<span class="${d > 0 ? 'mas' : 'menos'}">${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}</span>`; };
@@ -897,7 +916,7 @@ function popZona(z, latlng){
   L.popup({maxWidth: 340}).setLatLng(latlng).setContent(`<div class="pp-pop"><strong style="color:${zn(z).c}">${zn(z).t} · ${esc(nom(s))}</strong>
     <div class="meta">${esc(z.nombre)}</div><div style="font-size:12.5px;line-height:1.4">${esc(z.texto)}</div>
     <div style="font-size:11.5px;color:#5F6B72;margin-top:6px">${esc(z.organismo === 'FCDO' || !z.organismo ? 'FCDO británico' : z.organismo)}, ${esc(z.fecha)}${z.aprox ? ' · límites aproximados' : ''} · <a href="${esc(z.fuente)}" target="_blank" rel="noopener">aviso oficial</a> · <a href="${raiz}paises/${s}/" target="_blank" rel="noopener">ficha</a></div>
-    <div class="acc" style="margin-top:8px">${S.paises.includes(s) ? '' : `<button type="button" class="pp-b" data-verpais="${s}">Ver los puntos de ${esc(nom(s))}</button>`}</div></div>`).openOn(MAP);
+    <div class="acc" style="margin-top:8px">${S.paises.includes(s) ? '' : `<button type="button" class="pp-b" data-verpais="${s}" title="Muestra en el mapa los puntos de interés de este país para poder añadirlos">Ver los puntos de ${esc(nom(s))}</button>`}</div></div>`).openOn(MAP);
 }
 
 // ------------------------------------------------------------------ puntos propios (creador)
@@ -944,9 +963,9 @@ function acciones(p){
   const base = p.rep || p.id, L0 = en ? S[en] : [], k = L0.indexOf(p.id);
   const orden = en ? `<span class="pp-otra">Orden en la ${en}: <b>${k + 1}</b> de ${L0.length} <button type="button" class="pp-b" data-mover="-1|${esc(p.id)}"${k <= 0 ? ' disabled' : ''} title="Pasar antes del punto anterior">↑ Antes</button><button type="button" class="pp-b" data-mover="1|${esc(p.id)}"${k >= L0.length - 1 ? ' disabled' : ''} title="Pasar después del punto siguiente">↓ Después</button></span>` : '';
   return en
-    ? `<button type="button" class="pp-b big ${en === 'ida' ? 'vuelta' : 'ida'}" data-pp="${en === 'ida' ? 'vuelta' : 'ida'}" data-id="${esc(p.id)}">Pasar a la ${en === 'ida' ? 'vuelta' : 'ida'}</button><button type="button" class="pp-b big x" data-pp="quitar" data-id="${esc(p.id)}">Quitar</button>
-       ${orden}<span class="pp-otra">Pasar otra vez: <button type="button" class="pp-b ida" data-rep="ida|${esc(base)}">+ Ida</button><button type="button" class="pp-b vuelta" data-rep="vuelta|${esc(base)}">+ Vuelta</button></span>`
-    : `<button type="button" class="pp-b big ida" data-pp="ida" data-id="${esc(p.id)}">+ Ida</button><button type="button" class="pp-b big vuelta" data-pp="vuelta" data-id="${esc(p.id)}">+ Vuelta</button>`;
+    ? `<button type="button" class="pp-b big ${en === 'ida' ? 'vuelta' : 'ida'}" data-pp="${en === 'ida' ? 'vuelta' : 'ida'}" data-id="${esc(p.id)}" title="Mueve este punto de la ${en} a la ${en === 'ida' ? 'vuelta' : 'ida'}">Pasar a la ${en === 'ida' ? 'vuelta' : 'ida'}</button><button type="button" class="pp-b big x" data-pp="quitar" data-id="${esc(p.id)}" title="Quita este punto del viaje (sigue en el mapa para volver a añadirlo)">Quitar</button>
+       ${orden}<span class="pp-otra" title="Para volver a pasar por este mismo sitio en otro momento del viaje (por ejemplo, a la ida y a la vuelta)">Pasar otra vez: <button type="button" class="pp-b ida" data-rep="ida|${esc(base)}" title="Añade una segunda visita a este sitio en la ida (con 0 días por defecto)">+ Ida</button><button type="button" class="pp-b vuelta" data-rep="vuelta|${esc(base)}" title="Añade una segunda visita a este sitio en la vuelta (con 0 días por defecto)">+ Vuelta</button></span>`
+    : `<button type="button" class="pp-b big ida" data-pp="ida" data-id="${esc(p.id)}" title="Añade este punto a la ida, en el hueco donde menos km suma">+ Ida</button><button type="button" class="pp-b big vuelta" data-pp="vuelta" data-id="${esc(p.id)}" title="Añade este punto a la vuelta, en el hueco donde menos km suma">+ Vuelta</button>`;
 }
 const perroTxt = p => ({si: 'perro: sí', condiciones: 'perro: con condiciones', no: 'perro: no', sin_dato: 'perro: sin dato'}[p.perro] || '');
 function popPunto(p){
@@ -955,10 +974,10 @@ function popPunto(p){
   const img = d && d.img ? `<img src="${esc(/^https?:/.test(d.img) ? d.img : raiz + d.img)}" alt="${esc(p.nombre)}" loading="lazy">` : (loc.length ? `<img src="${esc(loc[0].img)}" alt="${esc(p.nombre)}">` : '');
   const res = d && d.desc ? `<span class="a27-map-summary">${esc(d.desc)}</span>` : (!DET && !p.libre ? '<span class="pp-cargando">Cargando la ficha…</span>' : '');
   const en = S.ida.includes(p.id) ? ' · <b>en la ida</b>' : S.vuelta.includes(p.id) ? ' · <b>en la vuelta</b>' : '';
-  const lnk = (p.libre ? `<button type="button" class="a27-popup-expand" data-crear="${p.lat},${p.lon}">Crear un punto aquí</button>` : `<button type="button" class="a27-popup-expand" data-ficha="${esc(p.id)}">Ver ficha ampliada</button>`) +
-    (p.propio ? `<button type="button" class="a27-popup-expand" data-editar="${esc(p.id)}">Editar o publicar</button>` : '') +
-    (p.offroad ? `<button type="button" class="a27-popup-expand" data-foto4="${esc(p.pais)}|ox|${p.n}|${esc(p.nombre)}" data-raiz="${raiz}">Añadir fotos</button>` : '') +
-    `<a href="https://www.google.com/maps?q=${p.lat},${p.lon}" target="_blank" rel="noopener">Google Maps</a>`;
+  const lnk = (p.libre ? `<button type="button" class="a27-popup-expand" data-crear="${p.lat},${p.lon}" title="Convierte este sitio en un punto propio con nombre, fotos y datos">Crear un punto aquí</button>` : `<button type="button" class="a27-popup-expand" data-ficha="${esc(p.id)}" title="Abre toda la ficha del punto (fotos, enlaces, servicios) sin salir del planificador">Ver ficha ampliada</button>`) +
+    (p.propio ? `<button type="button" class="a27-popup-expand" data-editar="${esc(p.id)}" title="Cambia los datos de tu punto o propónlo para publicarlo en la app">Editar o publicar</button>` : '') +
+    (p.offroad ? `<button type="button" class="a27-popup-expand" data-foto4="${esc(p.pais)}|ox|${p.n}|${esc(p.nombre)}" data-raiz="${raiz}" title="Añade tus fotos a este sitio 4x4 (se guardan en este navegador)">Añadir fotos</button>` : '') +
+    `<a href="https://www.google.com/maps?q=${p.lat},${p.lon}" target="_blank" rel="noopener" title="Abre estas coordenadas en Google Maps (pestaña nueva)">Google Maps</a>`;
   return `<div class="pp-pop">${img}<strong>${esc(p.nombre)}</strong><div class="meta">${esc(nom(p.pais))}${p.cat ? ' · ' + esc(p.cat) : ''}${p.prio ? ' · ' + esc(p.prio) : ''}${p.libre ? '' : ' · ' + num(diasDe(p), 2).replace(/,?0+$/, '') + ' d'}${en}</div>${(() => { const z = zonaDe(p.lat, p.lon); return z ? `<span class="pp-zona ${z.nivel}">${z.nivel === 'guia' ? 'guía o autorización obligatoria' : (z.nivel === 'rojo' ? 'zona roja' : 'zona naranja') + ' · ' + esc(z.organismo || 'FCDO')}</span>` : ''; })()}${p.propio ? `<span class="pp-propio">punto propio · ${p.publicado ? 'publicado, ' : ''}por revisar</span>` : ''}${res}${pd && !p.libre ? `<span class="perro ${p.perro}">${pd}</span>` : ''}<div class="acc">${acciones(p)}</div><div class="lnk">${lnk}</div></div>`;
 }
 // Popup con la ficha resumida; si los datos aún no han llegado, se completa al llegar.
@@ -1063,10 +1082,10 @@ function filas(m, lista, base){
     const d = S.dias[id], f = R && R.fechaPunto[id] != null ? fecha(addDays(S.salida, R.fechaPunto[id] * R.factor)) : '';
     const lg = R && R.llega && R.llega[id], kmT = lg ? `<span class="pp-km" title="Desde el punto anterior${i + base === 0 ? ' (puerto de llegada)' : ''}: ${lg.aprox ? 'km aproximados, ' : ''}${num(lg.d, 1)} días al volante">${lg.aprox ? '~' : ''}${num(lg.km)} km · ${num(lg.d, 1)} d</span>` : '';
     const perro = (p.perro === 'no' ? ' · <span style="color:#B43A3A">sin perro</span>' : '') + (p.rep ? ' · <b>otra vez</b>' : '');
-    return `<li class="pp-it" data-id="${esc(id)}"><span class="pp-h" title="Arrastra para cambiar el orden o pasarlo a la otra mitad" aria-hidden="true">⠿</span><button type="button" class="pp-n" data-verpt="${esc(id)}" title="Ver en el mapa">${base + i + 1}</button>
+    return `<li class="pp-it" data-id="${esc(id)}"><span class="pp-h" title="Arrastra para cambiar el orden o pasarlo a la otra mitad" aria-hidden="true">⠿</span><button type="button" class="pp-n" data-verpt="${esc(id)}" title="Centrar este punto en el mapa y marcarlo">${base + i + 1}</button>
       <span class="pp-t">${p.libre ? `<strong title="${esc(p.nombre)}">${esc(p.nombre)}</strong>` : `<button type="button" class="pp-ver" data-ficha="${esc(id)}" title="Ver la ficha de ${esc(p.nombre)}">${esc(p.nombre)}</button>`}<small>${esc(nom(p.pais))}${f ? ' · ~' + f : ''}${perro}<button type="button" class="pp-modo${S.paso[id] ? ' paso' : ''}" data-modo="${esc(id)}" title="Tramo que llega a este punto: ${S.paso[id] ? 'de paso, a ' + (S.kmdia_t || 450) + ' km/día. Toca para que sea de visita' : 'de visita, a ' + (S.kmdia || 250) + ' km/día. Toca para que sea de paso'}">${S.paso[id] ? 'tramo de paso' : 'tramo de visita'}</button>${kmT}</small></span>
-      <span class="pp-a"><input type="number" min="0" step="0.5" value="${d != null && d !== '' ? esc(d) : ''}" placeholder="${num(p.dias, 2).replace(/,?0+$/, '')}" data-dias="${esc(id)}" class="${d != null && d !== '' ? 'edited' : ''}" title="Días en este punto" aria-label="Días en ${esc(p.nombre)}" autocomplete="off" data-1p-ignore data-lpignore="true">
-      <button type="button" class="pp-b pp-recto${S.recto[id] ? ' on' : ''}" data-recto="${esc(id)}" aria-pressed="${S.recto[id] ? 'true' : 'false'}" title="${S.recto[id] ? 'Se llega por pista, en línea recta: toca para volver a buscar carretera' : 'Llegar a este punto por pista, en línea recta, sin buscar carretera (añade «pasar por aquí» para dibujar la pista)'}">〰</button><button type="button" class="pp-b" data-pp="${m === 'ida' ? 'vuelta' : 'ida'}" data-id="${esc(id)}" title="Pasar a la ${m === 'ida' ? 'vuelta' : 'ida'}">${m === 'ida' ? '↓' : '↑'}</button><button type="button" class="pp-b x" data-pp="quitar" data-id="${esc(id)}" title="Quitar">✕</button></span></li>`;
+      <span class="pp-a"><input type="number" min="0" step="0.5" value="${d != null && d !== '' ? esc(d) : ''}" placeholder="${num(p.dias, 2).replace(/,?0+$/, '')}" data-dias="${esc(id)}" class="${d != null && d !== '' ? 'edited' : ''}" title="Días que te quedas en este punto. Vacío = los que propone su ficha (el número gris)" aria-label="Días en ${esc(p.nombre)}" autocomplete="off" data-1p-ignore data-lpignore="true">
+      <button type="button" class="pp-b pp-recto${S.recto[id] ? ' on' : ''}" data-recto="${esc(id)}" aria-pressed="${S.recto[id] ? 'true' : 'false'}" title="${S.recto[id] ? 'Se llega por pista, en línea recta: toca para volver a buscar carretera' : 'Llegar a este punto por pista, en línea recta, sin buscar carretera (añade «pasar por aquí» para dibujar la pista)'}">〰</button><button type="button" class="pp-b" data-pp="${m === 'ida' ? 'vuelta' : 'ida'}" data-id="${esc(id)}" title="Pasar este punto a la ${m === 'ida' ? 'vuelta' : 'ida'}">${m === 'ida' ? '↓' : '↑'}</button><button type="button" class="pp-b x" data-pp="quitar" data-id="${esc(id)}" title="Quitar este punto del viaje">✕</button></span></li>`;
   }).join('');
 }
 let ARRASTRE = false;
@@ -1162,8 +1181,8 @@ function alternarPais(s){
   msg(`${esc(nom(s))}: ${(PORPAIS[s] || []).length} puntos de interés en el mapa. Toca uno para añadirlo.`);
 }
 function popPais(s, latlng){
-  const recs = (PA[s].rec || []).map(r => `<div style="margin:5px 0"><div style="font-size:12px;color:#5F6B72">Recorrido ${esc(r.id)} · ${esc(r.l.length > 60 ? r.l.slice(0, 58) + '…' : r.l)}</div><div class="acc"><button type="button" class="pp-b ida" data-rec="${s}|${esc(r.id)}|ida">A la ida</button><button type="button" class="pp-b vuelta" data-rec="${s}|${esc(r.id)}|vuelta">A la vuelta</button></div></div>`).join('');
-  L.popup({maxWidth: 320}).setLatLng(latlng).setContent(`<div class="pp-pop"><strong>${esc(nom(s))}</strong><div class="meta">${(PORPAIS[s] || []).length} puntos de interés${PA[s].cf ? ' · <b style="color:#B43A3A">país en conflicto</b>' : ''}</div>${recs ? '<div style="font-size:12px;margin-bottom:2px">Atajo: añadir los puntos de un recorrido de la ficha</div>' + recs : ''}<div class="acc" style="margin-top:8px"><button type="button" class="pp-b" data-ocultar="${s}">Ocultar sus puntos</button><button type="button" class="pp-b" data-evitar="${s}">${S.evitar.includes(s) ? 'Dejar de evitar' : 'Evitar en la ruta'}</button><a href="${raiz}paises/${s}/" target="_blank" rel="noopener" style="font-size:12px;align-self:center">Ficha del país</a></div></div>`).openOn(MAP);
+  const recs = (PA[s].rec || []).map(r => `<div style="margin:5px 0"><div style="font-size:12px;color:#5F6B72">Recorrido ${esc(r.id)} · ${esc(r.l.length > 60 ? r.l.slice(0, 58) + '…' : r.l)}</div><div class="acc"><button type="button" class="pp-b ida" data-rec="${s}|${esc(r.id)}|ida" title="Añade a la ida todos los puntos de interés de este recorrido de la ficha">A la ida</button><button type="button" class="pp-b vuelta" data-rec="${s}|${esc(r.id)}|vuelta" title="Añade a la vuelta todos los puntos de interés de este recorrido de la ficha">A la vuelta</button></div></div>`).join('');
+  L.popup({maxWidth: 320}).setLatLng(latlng).setContent(`<div class="pp-pop"><strong>${esc(nom(s))}</strong><div class="meta">${(PORPAIS[s] || []).length} puntos de interés${PA[s].cf ? ' · <b style="color:#B43A3A">país en conflicto</b>' : ''}</div>${recs ? '<div style="font-size:12px;margin-bottom:2px">Atajo: añadir los puntos de un recorrido de la ficha</div>' + recs : ''}<div class="acc" style="margin-top:8px"><button type="button" class="pp-b" data-ocultar="${s}" title="Deja de mostrar los puntos de este país en el mapa (no cambia el viaje)">Ocultar sus puntos</button><button type="button" class="pp-b" data-evitar="${s}" title="${S.evitar.includes(s) ? 'La ruta podrá volver a pasar por este país' : 'La ruta entre puntos no pasará por este país salvo que no haya otro camino'}">${S.evitar.includes(s) ? 'Dejar de evitar' : 'Evitar en la ruta'}</button><a href="${raiz}paises/${s}/" target="_blank" rel="noopener" style="font-size:12px;align-self:center">Ficha del país</a></div></div>`).openOn(MAP);
 }
 function libre(latlng, nombre){
   const s = paisDe(latlng.lat, latlng.lng);
@@ -1175,36 +1194,112 @@ function libre(latlng, nombre){
   MAP.once('popupclose', () => { if (S.libres[id] && !S.ida.includes(id) && !S.vuelta.includes(id)) delete S.libres[id]; });
 }
 
-// ------------------------------------------------------------------ viajes guardados (aparte del Planificador clásico)
+// ------------------------------------------------------------------ Mis viajes (aparte del Planificador clásico)
+// Modelo: en la página siempre hay UN viaje abierto (S). Si tiene nombre, está en «Mis viajes»
+// y cada cambio se guarda solo en él. Si no tiene nombre, es un borrador que solo vive en la
+// página hasta que se le pone nombre. Nuevo, Duplicar y Abrir guardan antes el abierto.
 function leerV(){ try { return JSON.parse(localStorage.getItem(VKEY) || '{}') || {}; } catch(e) { return {}; } }
-function escV(v){ try { localStorage.setItem(VKEY, JSON.stringify(v)); return true; } catch(e) { return false; } }
+function escV(v){ try { localStorage.setItem(VKEY, JSON.stringify(v)); return true; } catch(e) { msg('No cabe más en este navegador: borra algún viaje o GPX.'); return false; } }
+const limpiaNombre = n => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+// Nombre libre en «Mis viajes»: «X», «X (2)», «X (3)»…
+function nombreLibre(base, V){ V = V || leerV(); base = limpiaNombre(base) || 'Viaje nuevo'; if (!V[base]) return base;
+  for (let i = 2; ; i++) { const n = limpiaNombre(base.replace(/ \(\d+\)$/, '')).slice(0, 54) + ` (${i})`; if (!V[n]) return n; } }
+const tienePuntos = s => !!(s && ((s.ida || []).length || (s.vuelta || []).length));
+const resumen = () => R && R.todos && R.todos.length ? {km: Math.round(R.kmTot + R.kmEU), dias: R.dias} : null;
+// El borrador sin nombre con puntos se perdería al cambiar de viaje: pedir confirmación
+function puedeDejarBorrador(){
+  if (S.nombre || !tienePuntos(S)) return true;
+  return confirm('El viaje abierto no tiene nombre y no está en «Mis viajes»: si sigues, sus puntos se pierden.\n\nPara conservarlo, cancela y ponle nombre con «Guardar».');
+}
+// Pone un viaje en la página (ya normalizado) y lo dibuja
+function abrirEstado(nuevo, aviso){
+  S = normaliza(nuevo); save(); clearTimeout(T_AUTO); ENCUADRE = false; FORM = null; ULT_GUARDADO = null;
+  calcular(); encuadrar(); if (aviso) msg(aviso);
+}
+// Formulario de nombre, compartido por Guardar / Nuevo / Duplicar / Renombrar
+let FORM = null;
+const FORMS = {
+  guardar:   {ok: 'Guardar',   ph: 'Nombre para este viaje',            tt: 'Guarda el viaje abierto en «Mis viajes» con este nombre. A partir de ahí, cada cambio se guarda solo.'},
+  nuevo:     {ok: 'Crear',     ph: 'Nombre del viaje nuevo (opcional)', tt: 'Crea un viaje vacío con este nombre y lo abre. El viaje que tenías abierto se queda guardado tal como estaba.'},
+  duplicar:  {ok: 'Duplicar',  ph: 'Nombre de la copia',                tt: 'Hace una copia del viaje abierto con este nombre y pasa a trabajar en la copia. El original no cambia.'},
+  renombrar: {ok: 'Renombrar', ph: 'Nombre nuevo',                      tt: 'Cambia el nombre del viaje abierto. No crea ninguna copia.'},
+};
+function abrirForm(modo){
+  FORM = modo; paintViajes();
+  const i = $('pp-vnombre');
+  i.value = modo === 'duplicar' ? nombreLibre(S.nombre + ' (copia)') : modo === 'renombrar' ? S.nombre : '';
+  i.focus(); i.select();
+}
+function enviarForm(){
+  const modo = FORM || (S.nombre ? null : 'guardar'); if (!modo) return;
+  const V = leerV(); let n = limpiaNombre($('pp-vnombre').value);
+  if (modo === 'nuevo') {
+    guardarYa(); if (!puedeDejarBorrador()) return;
+    n = nombreLibre(n || 'Viaje nuevo', V);
+    const s = VACIO(); s.nombre = n; V[n] = {S: JSON.parse(JSON.stringify(s)), fecha: new Date().toISOString(), r: null};
+    if (!escV(V)) return;
+    abrirEstado(s, `Viaje «${esc(n)}» creado, vacío. Toca un país en el mapa para empezar a añadir puntos.`); return;
+  }
+  if (!n) { msg('Escribe un nombre.'); $('pp-vnombre').focus(); return; }
+  if (modo === 'renombrar') {
+    if (n === S.nombre) { FORM = null; paintViajes(); return; }
+    if (V[n]) { msg(`Ya hay un viaje llamado «${esc(n)}». Elige otro nombre.`); return; }
+    guardarYa(); const viejo = S.nombre, e = V[viejo]; delete V[viejo]; S.nombre = n;
+    V[n] = {S: JSON.parse(JSON.stringify(S)), fecha: new Date().toISOString(), r: (e && e.r) || resumen()};
+    if (!escV(V)) { S.nombre = viejo; return; }
+    FORM = null; save(); calcular(); msg(`«${esc(viejo)}» se llama ahora «${esc(n)}».`); return;
+  }
+  // guardar (borrador sin nombre) o duplicar (copia del abierto): las dos dejan abierto el viaje nuevo
+  if (V[n]) { msg(`Ya hay un viaje llamado «${esc(n)}». Elige otro nombre o ábrelo desde la lista.`); return; }
+  if (modo === 'duplicar') guardarYa();
+  const orig = S.nombre; S.nombre = n;
+  V[n] = {S: JSON.parse(JSON.stringify(S)), fecha: new Date().toISOString(), r: resumen()};
+  if (!escV(V)) { S.nombre = orig; return; }
+  FORM = null; save(); calcular();
+  msg(modo === 'duplicar' ? `Copia «${esc(n)}» creada: ahora trabajas en ella. «${esc(orig)}» queda como estaba.` : `Viaje «${esc(n)}» guardado. Desde ahora cada cambio se guarda solo.`);
+}
 function paintViajes(){
   const V = leerV(), n = Object.keys(V).sort((a, b) => (V[b].fecha || '').localeCompare(V[a].fecha || ''));
   const el = $('pp-viajes'), cur = el.value;
-  el.innerHTML = n.length ? n.map(x => `<option value="${esc(x)}">${esc(x)} · ${V[x].r ? num(V[x].r.km) + ' km · ' + V[x].r.dias + ' días' : ''}</option>`).join('') : '<option value="">Aún no hay viajes guardados</option>';
+  const fch = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('es-ES', {day: 'numeric', month: 'short'}); };
+  el.innerHTML = n.length ? n.map(x => `<option value="${esc(x)}">${x === S.nombre ? '● ' : ''}${esc(x)}${V[x].r ? ' · ' + num(V[x].r.km) + ' km · ' + V[x].r.dias + ' días' : (k => k ? ' · ' + k + ' punto' + (k === 1 ? '' : 's') : ' · vacío')(((V[x].S || {}).ida || []).length + ((V[x].S || {}).vuelta || []).length)}${V[x].fecha ? ' · ' + fch(V[x].fecha) : ''}</option>`).join('')
+    : '<option value="">Aún no hay viajes guardados</option>';
+  el.disabled = !n.length;
   if (n.includes(cur)) el.value = cur; else if (n.includes(S.nombre)) el.value = S.nombre;
-  // Viaje con nombre: un botón guarda el progreso en él sin preguntar; el campo de texto sirve para «guardar como» otro
-  const act = S.nombre && V[S.nombre], g = $('pp-gact');
-  if (g) { g.hidden = !act;
-    if (act && g.dataset.n !== S.nombre) { g.dataset.n = S.nombre; g.innerHTML = `<small style="color:var(--ink-soft)">Trabajando en <b style="color:var(--ink)">«${esc(S.nombre)}»</b>: los cambios se guardan solos en «Mis viajes». <span id="pp-gact-t" style="color:#2E7D32"></span></small>`; } }
-  $('pp-vnombre').placeholder = act ? 'Guardar como otro viaje (nombre nuevo)' : 'Nombre del viaje';
-  $('pp-guardar').textContent = act ? 'Guardar como' : 'Guardar';
-}
-function guardarViaje(actual){
-  const n = (actual ? S.nombre : ($('pp-vnombre').value || S.nombre || '')).trim().slice(0, 60);
-  if (!n) { msg('Pon un nombre al viaje.'); $('pp-vnombre').focus(); return; }
-  const V = leerV(); S.nombre = n;
-  V[n] = {S: JSON.parse(JSON.stringify(S)), fecha: new Date().toISOString(), r: R ? {km: Math.round(R.kmTot), dias: R.dias} : null};
-  if (escV(V)) { save(); $('pp-vnombre').value = ''; pintar(); msg(`Viaje «${esc(n)}» guardado.`); }
+  const sel = el.value, esAbierto = !!sel && sel === S.nombre;
+  $('pp-cargar').disabled = !sel || esAbierto;
+  $('pp-cargar').title = !sel ? 'No hay viajes guardados' : esAbierto ? 'Este es el viaje que ya tienes abierto' : `Abre «${sel}» en el mapa. El viaje abierto ahora se queda guardado tal como está.`;
+  $('pp-borrar').disabled = !sel;
+  $('pp-borrar').title = sel ? `Borra «${sel}» de «Mis viajes» para siempre (en este navegador)${esAbierto ? '. Es el que tienes abierto: la página se queda con un viaje vacío' : ''}` : 'No hay viajes guardados';
+  // Estado del viaje abierto
+  const guardado = !!(S.nombre && V[S.nombre]);
+  $('pp-vact').innerHTML = guardado
+    ? `<span class="lbl">Viaje abierto</span><b>${esc(S.nombre)}</b><small>Cada cambio se guarda solo en «Mis viajes». <span id="pp-vest" style="color:#2E7D32">${ULT_GUARDADO ? '✓ guardado a las ' + ULT_GUARDADO.toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'}) : ''}</span></small>`
+    : `<span class="lbl">Viaje abierto</span><b>Sin nombre</b><small>${tienePuntos(S) ? '<strong style="color:#B43A3A">No está en «Mis viajes».</strong> Ponle nombre y pulsa «Guardar» para no perderlo.' : 'Vacío. Añade puntos y ponle nombre para guardarlo, o abre uno de la lista.'}</small>`;
+  $('pp-vact').classList.toggle('borrador', !guardado && tienePuntos(S));
+  $('pp-vcopia').disabled = !guardado; $('pp-vrenom').disabled = !guardado;
+  $('pp-vcopia').title = guardado ? 'Hace una copia del viaje abierto con otro nombre y pasa a trabajar en la copia. Útil para probar una variante sin tocar el original.' : 'Guarda antes el viaje con un nombre';
+  $('pp-vrenom').title = guardado ? 'Cambia el nombre del viaje abierto' : 'Guarda antes el viaje con un nombre';
+  // Formulario de nombre: siempre a la vista si el viaje no tiene nombre
+  const modo = FORM || (guardado ? null : 'guardar'), f = FORMS[modo];
+  $('pp-vform').hidden = !modo;
+  if (f) { $('pp-vnombre').placeholder = f.ph; $('pp-vnombre').title = f.tt; $('pp-vok').textContent = f.ok; $('pp-vok').title = f.tt; }
+  $('pp-vcancel').hidden = !FORM;
+  $('pp-nombre').textContent = S.nombre || '';
 }
 function cargarViaje(){
-  const n = $('pp-viajes').value, V = leerV(); if (!V[n]) return;
-  S = Object.assign(VACIO(), JSON.parse(JSON.stringify(V[n].S))); S.nombre = n; save(); ENCUADRE = false; calcular(); encuadrar(); msg(`Viaje «${esc(n)}» cargado.`);
+  const n = $('pp-viajes').value, V = leerV(); if (!V[n] || n === S.nombre) return;
+  guardarYa(); if (!puedeDejarBorrador()) return;
+  const s = normaliza(V[n].S); s.nombre = n;
+  abrirEstado(s, `Viaje «${esc(n)}» abierto. Los cambios se guardan solos en él.`);
 }
 function borrarViaje(){
   const n = $('pp-viajes').value, V = leerV(); if (!V[n]) return;
-  if (!confirm(`¿Borrar el viaje «${n}»?`)) return;
-  delete V[n]; escV(V); paintViajes(); msg(`Viaje «${esc(n)}» borrado.`);
+  const abierto = n === S.nombre;
+  if (!confirm(`¿Borrar «${n}» de «Mis viajes»? No se puede deshacer${abierto ? '.\n\nEs el viaje que tienes abierto: la página se quedará con un viaje vacío.' : '.'}\n\n(Si quieres una copia de seguridad, cancela y pulsa antes «Descargar copia».)`)) return;
+  clearTimeout(T_AUTO); delete V[n]; if (!escV(V)) return;
+  if (abierto) abrirEstado(VACIO(), `Viaje «${esc(n)}» borrado. Tienes un viaje vacío abierto.`);
+  else { paintViajes(); msg(`Viaje «${esc(n)}» borrado.`); }
 }
 // Convierte el viaje del Planificador clásico (su último cálculo, 'a27-plan-resumen') en
 // un viaje por puntos: en cada país donde se para, los PDI por los que pasa su
@@ -1227,30 +1322,37 @@ function traerPlan(){
     if (best) elegidos.push({id: p.id, pais: s, i: best.i, j: best.j});
   }));
   if (!elegidos.length) { msg('No hay puntos de interés junto al recorrido de ese viaje.'); return; }
-  if ((S.ida.length || S.vuelta.length) && !confirm(`Se sustituye el viaje actual de esta página por «${P.nombre}» (${elegidos.length} puntos). Si quieres conservar el actual, cancela y guárdalo antes en «Mis viajes». ¿Seguir?`)) return;
+  guardarYa(); if (!puedeDejarBorrador()) return;
   elegidos.sort((a, b) => a.j - b.j);
   const n = VACIO();
   n.paises = [...visita].filter(s => PA[s]);
   n.ida = elegidos.filter(x => x.i <= k).map(x => x.id); n.vuelta = elegidos.filter(x => x.i > k).map(x => x.id);
   n.salida = P.salida || S.salida; n.kmdia = S.kmdia; n.kmdia_t = S.kmdia_t; n.margen = S.margen; n.evitar = S.evitar.slice();
-  n.nombre = (P.nombre || 'Planificador clásico').replace(/ \(con cambios\)$/, '') + ' · por puntos';
-  S = n; save(); calcular(); encuadrar();
-  msg(`Traído «${esc(P.nombre)}»: ${n.ida.length} puntos a la ida y ${n.vuelta.length} a la vuelta en ${n.paises.length} países. Revisa los días de cada punto.`);
+  // Siempre como viaje nuevo en «Mis viajes»: nunca pisa el que estaba abierto ni otro con el mismo nombre
+  const V = leerV(); n.nombre = nombreLibre((P.nombre || 'Planificador clásico').replace(/ \(con cambios\)$/, '') + ' · por puntos', V);
+  V[n.nombre] = {S: JSON.parse(JSON.stringify(n)), fecha: new Date().toISOString(), r: null}; if (!escV(V)) return;
+  abrirEstado(n, `Traído como viaje nuevo «${esc(n.nombre)}»: ${n.ida.length} puntos a la ida y ${n.vuelta.length} a la vuelta en ${n.paises.length} países. Revisa los días de cada punto.`);
 }
 function exportar(){
   const propios = window.A27Creador ? A27Creador.lista() : [];
   const blob = new Blob([JSON.stringify({app: 'a27-planificador-puntos', v: 1, viajes: leerV(), actual: S, propios}, null, 1)], {type: 'application/json'});
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'viajes-por-puntos-africa-2027.json'; document.body.appendChild(a); a.click(); a.remove();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'viajes-africa-2027-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 function importar(file){
   const rd = new FileReader();
   rd.onload = () => { try { const j = JSON.parse(rd.result); if (j.app !== 'a27-planificador-puntos') throw 0;
-    const V = leerV(); Object.assign(V, j.viajes || {}); escV(V);
+    // Cada viaje del archivo entra con su nombre; si ya hay uno igual con otro contenido, como «X (2)».
+    const V = leerV(); let nuevos = 0, iguales = 0;
+    Object.entries(j.viajes || {}).forEach(([k, v]) => { if (!v || !v.S) return;
+      const s = normaliza(v.S), base = limpiaNombre(k) || 'Viaje importado';
+      if (V[base] && JSON.stringify(normaliza(V[base].S).ida) === JSON.stringify(s.ida) && JSON.stringify(normaliza(V[base].S).vuelta) === JSON.stringify(s.vuelta)) { iguales++; return; }
+      const n = nombreLibre(base, V); s.nombre = n; V[n] = {S: s, fecha: v.fecha || new Date().toISOString(), r: v.r || null}; nuevos++; });
+    if (!escV(V)) return;
     if (Array.isArray(j.propios) && j.propios.length) { const ya = new Set((window.A27Creador ? A27Creador.lista() : []).map(x => x.id));
       const todos = (window.A27Creador ? A27Creador.lista() : []).concat(j.propios.filter(x => x && x.id && !ya.has(x.id)));
       try { localStorage.setItem('a27-pdi-propios', JSON.stringify(todos)); } catch(err) {} cargarPropios(); calcular(); }
-    paintViajes(); msg(`${Object.keys(j.viajes || {}).length} viajes importados${j.propios && j.propios.length ? ' y ' + j.propios.length + ' puntos propios' : ''}.`); }
+    paintViajes(); msg(`${nuevos} viaje${nuevos === 1 ? '' : 's'} importado${nuevos === 1 ? '' : 's'}${iguales ? ` (${iguales} ya estaba${iguales === 1 ? '' : 'n'} igual)` : ''}${j.propios && j.propios.length ? ' y ' + j.propios.length + ' puntos propios' : ''}. Ábrelos desde la lista.`); }
     catch(e) { msg('Ese archivo no es una copia de viajes de esta página.'); } };
   rd.readAsText(file);
 }
@@ -1348,11 +1450,16 @@ document.addEventListener('change', e => {
 $('pp-buscar').addEventListener('submit', e => { e.preventDefault(); buscar($('pp-buscar-q').value); });
 $('pp-ord-ida').addEventListener('click', () => ordenar('ida'));
 $('pp-ord-vuelta').addEventListener('click', () => ordenar('vuelta'));
-$('pp-guardar').addEventListener('click', () => guardarViaje(false));
 { const dt = $('pp-avdet'); try { dt.open = localStorage.getItem('a27pp-avisos-abierto') === '1'; } catch(e) {}
   dt.addEventListener('toggle', () => { try { localStorage.setItem('a27pp-avisos-abierto', dt.open ? '1' : '0'); } catch(e) {}
     const sm = $('pp-avsum').querySelector('small'); if (sm) sm.textContent = dt.open ? 'ocultar' : 'ver'; }); }
-document.addEventListener('click', e => { if (e.target.closest('#pp-guardar-act')) guardarViaje(true); });
+$('pp-vform').addEventListener('submit', e => { e.preventDefault(); enviarForm(); });
+$('pp-vcancel').addEventListener('click', () => { FORM = null; paintViajes(); });
+$('pp-vnombre').addEventListener('keydown', e => { if (e.key === 'Escape' && FORM) { FORM = null; paintViajes(); } });
+$('pp-vnuevo').addEventListener('click', () => abrirForm('nuevo'));
+$('pp-vcopia').addEventListener('click', () => abrirForm('duplicar'));
+$('pp-vrenom').addEventListener('click', () => abrirForm('renombrar'));
+$('pp-viajes').addEventListener('change', paintViajes);
 $('pp-cargar').addEventListener('click', cargarViaje);
 $('pp-borrar').addEventListener('click', borrarViaje);
 $('pp-exportar').addEventListener('click', exportar);
@@ -1360,8 +1467,9 @@ $('pp-traer').addEventListener('click', traerPlan);
 $('pp-xlsx').addEventListener('click', bajarXlsx);
 $('pp-csv').addEventListener('click', bajarCsv);
 $('pp-reset').addEventListener('click', resetAjustes);
-$('pp-vnombre').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); guardarViaje(); } });
-$('pp-nuevo').addEventListener('click', () => { const gu = S.nombre && leerV()[S.nombre]; if (!confirm('¿Empezar un viaje nuevo? ' + (gu ? `«${S.nombre}» queda guardado en «Mis viajes».` : 'El actual no tiene nombre y se perderá: guárdalo antes si lo quieres conservar.'))) return; clearTimeout(T_AUTO); autoGuardar(); S = VACIO(); save(); calcular(); encuadrar(); });
+// No perder el último cambio al cerrar la página o pasarla a segundo plano
+window.addEventListener('pagehide', guardarYa);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarYa(); });
 // Pasar el ratón por un punto de la lista lo resalta en el mapa; tocar su número lo centra y lo deja marcado
 ['pp-lista-ida', 'pp-lista-vuelta'].forEach(id => { const ul = $(id);
   ul.addEventListener('mouseover', e => { const li = e.target.closest('.pp-it'); if (li && !ARRASTRE && li.dataset.id !== RESALTE) resaltar(li.dataset.id, false); });
@@ -1371,7 +1479,8 @@ if (window.Sortable) ['pp-lista-ida', 'pp-lista-vuelta'].forEach(id => Sortable.
   onStart: () => { ARRASTRE = true; },
   onEnd: () => { ARRASTRE = false; S.ida = [...$('pp-lista-ida').children].map(li => li.dataset.id); S.vuelta = [...$('pp-lista-vuelta').children].map(li => li.dataset.id); save(); calcular(); }}));
 
-window.addEventListener('storage', e => { if (e.key === 'a27-pdi-propios') cargarPropios(); if (e.key === AJ_KEY || e.key === CIFRAS || e.key === FUENTE || e.key === 'a27-pdi-propios') calcular(); });
+window.addEventListener('storage', e => { if (e.key === VKEY) { if (S.nombre && !leerV()[S.nombre]) S.nombre = ''; paintViajes(); }
+  if (e.key === 'a27-pdi-propios') cargarPropios(); if (e.key === AJ_KEY || e.key === CIFRAS || e.key === FUENTE || e.key === 'a27-pdi-propios') calcular(); });
 
 // ------------------------------------------------------------------ arranque
 function iniciarMapa(){

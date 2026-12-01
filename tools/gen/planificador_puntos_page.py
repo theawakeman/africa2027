@@ -90,6 +90,10 @@ CSS = """
 .pp-b.x{color:#B43A3A}
 .pp-b.big{font-size:13px;font-weight:600;padding:7px 10px}
 .pp-b.ida{background:#1E7A8A;border-color:#1E7A8A;color:#fff}.pp-b.vuelta{background:#C47F17;border-color:#C47F17;color:#fff}
+.pp-vact{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:8px 10px;border-radius:8px;background:var(--surface2);border-left:4px solid #1E7A8A;margin-bottom:4px}
+.pp-vact .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-soft)}
+.pp-vact b{font-size:14.5px}.pp-vact small{flex:1 1 100%;font-size:12px;color:var(--ink-soft)}
+.pp-vact.borrador{border-left-color:#B43A3A}
 .pp-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
 .pp-row label{font-size:12.5px;color:var(--ink-soft);display:flex;gap:6px;align-items:center}
 .pp-row select,.pp-row input{font:inherit;font-size:13px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
@@ -263,7 +267,7 @@ CRITERIO = [
     "Los gastos compartidos no se reparten: cada vehículo paga su combustible, sus visados, su CPD, sus tasas, su ferry y la comida de quienes viajan en él. El perro va en el INEOS Grenadier.",
     "Tipo de cambio: 1 USD = %s € (%s). Franco CFA fijo: 655,957 por euro. El gasóleo y el cambio se actualizan solos cada semana; si la página oficial de un visado cambia, su fila lo avisa hasta que se revisa." % (str(P.USD_EUR).replace(".", ","), P.USD_EUR_FUENTE),
     "No incluye: el viaje hasta Barcelona, la preparación de los vehículos, vacunas y seguro médico de viaje, ni una posible escapada en avión.",
-    "Todo lo que cambies se guarda solo en este navegador («Descargar» en Mis viajes para llevarlo a otro). El Planificador clásico (por países) sigue disponible con sus viajes.",
+    "Todo lo que cambies se guarda solo en este navegador («Descargar copia» en Mis viajes para llevarlo a otro). El Planificador clásico (por países) sigue disponible con sus viajes.",
 ]
 
 
@@ -305,10 +309,10 @@ def render(FULL, navbar, VERSION):
     body = f"""{nav}
 <main style="max-width:1500px">
 <h2 style="margin-top:16px">Planificador</h2>
-<p class="pp-ayuda"><b>1.</b> Toca un país para ver sus puntos de interés. <b>2.</b> Toca un punto y añádelo a la <b style="color:#1E7A8A">ida</b> o a la <b style="color:#C47F17">vuelta</b>. <b>3.</b> Ordena arrastrando en la lista. La carretera, las fronteras, los km y los días salen solos. Clic derecho (o mantener pulsado) en cualquier sitio del mapa = «pasar por aquí». <b>〰</b> en un punto de la lista = llegar a él por pista, en línea recta, sin buscar carretera (con varios «pasar por aquí» marcados así se dibuja la pista a mano). <button type="button" class="pp-b" id="pp-crear" aria-pressed="false">★ Crear un punto</button> para añadir un sitio tuyo (PDI, agua, camping, taller…): la app completa sola fotos, enlaces, servicios y clima. Todo se guarda en este navegador y funciona sin conexión.</p>
+<p class="pp-ayuda"><b>1.</b> Toca un país para ver sus puntos de interés. <b>2.</b> Toca un punto y añádelo a la <b style="color:#1E7A8A">ida</b> o a la <b style="color:#C47F17">vuelta</b>. <b>3.</b> Ordena arrastrando en la lista. La carretera, las fronteras, los km y los días salen solos. Clic derecho (o mantener pulsado) en cualquier sitio del mapa = «pasar por aquí». <b>〰</b> en un punto de la lista = llegar a él por pista, en línea recta, sin buscar carretera (con varios «pasar por aquí» marcados así se dibuja la pista a mano). <button type="button" class="pp-b" id="pp-crear" aria-pressed="false" title="Activa el modo «crear»: el siguiente toque en el mapa marca el sitio de tu punto nuevo. Vuelve a pulsar para salir sin crear nada. Tus puntos se guardan en este navegador y valen para todos los viajes.">★ Crear un punto</button> para añadir un sitio tuyo (PDI, agua, camping, taller…): la app completa sola fotos, enlaces, servicios y clima. Todo se guarda en este navegador y funciona sin conexión.</p>
 <form class="pp-buscar" id="pp-buscar" autocomplete="off" role="search">
-  <input type="search" id="pp-buscar-q" placeholder="Busca un lugar (como en Google Maps) o pega coordenadas GPS o un enlace de Google Maps: 31.0802, -4.0133" aria-label="Buscar un lugar o unas coordenadas" data-1p-ignore data-lpignore="true">
-  <button type="submit" class="pp-b ida">Buscar</button>
+  <input type="search" id="pp-buscar-q" placeholder="Busca un lugar (como en Google Maps) o pega coordenadas GPS o un enlace de Google Maps: 31.0802, -4.0133" aria-label="Buscar un lugar o unas coordenadas" title="Escribe un nombre de lugar, unas coordenadas (lat, lon) o pega un enlace de Google Maps. El mapa va a ese sitio y te deja añadirlo al viaje como «pasar por aquí»." data-1p-ignore data-lpignore="true">
+  <button type="submit" class="pp-b ida" title="Buscar el lugar o las coordenadas escritas">Buscar</button>
   <ul id="pp-buscar-res" hidden></ul>
 </form>
 <div class="pp-kpis" id="pp-kpis" aria-live="polite"></div>
@@ -316,55 +320,56 @@ def render(FULL, navbar, VERSION):
 <div class="pp-wrap">
   <div id="pp-mapa" role="application" aria-label="Mapa: toca países y puntos para montar el viaje"></div>
   <aside class="pp-panel" aria-label="Viaje">
+    <div class="pp-sec" id="pp-mis">
+      <h3>Mis viajes</h3>
+      <div class="pp-vact" id="pp-vact" title="El viaje que estás montando ahora en el mapa"></div>
+      <div class="pp-row"><button type="button" class="pp-b ida" id="pp-vnuevo" title="Crea un viaje vacío, sin ningún punto, y lo abre. El viaje abierto ahora se queda guardado tal como está.">＋ Nuevo viaje</button><button type="button" class="pp-b" id="pp-vcopia">Duplicar</button><button type="button" class="pp-b" id="pp-vrenom">Renombrar</button></div>
+      <form class="pp-row" id="pp-vform" hidden autocomplete="off"><input type="text" id="pp-vnombre" maxlength="60" style="flex:1;min-width:140px" autocomplete="off" data-1p-ignore data-lpignore="true"><button type="submit" class="pp-b ida" id="pp-vok">Guardar</button><button type="button" class="pp-b" id="pp-vcancel" title="Cerrar sin hacer nada">Cancelar</button></form>
+      <div class="pp-row"><select id="pp-viajes" style="flex:1" title="Viajes guardados en este navegador, del más reciente al más antiguo. El marcado con ● es el que tienes abierto."></select><button type="button" class="pp-b" id="pp-cargar">Abrir</button><button type="button" class="pp-b x" id="pp-borrar">Borrar</button></div>
+      <p class="pp-ayuda" style="margin:2px 0 0">Siempre hay un viaje abierto. Si tiene nombre, cada cambio se guarda solo en él. <b>Nuevo viaje</b> empieza uno vacío; <b>Duplicar</b> copia el abierto para probar una variante sin tocar el original; <b>Abrir</b> cambia al viaje elegido en la lista. Todo queda en este navegador: usa «Descargar copia» para pasarlo a otro dispositivo.</p>
+      <div class="pp-row"><button type="button" class="pp-b" id="pp-exportar" title="Descarga un archivo .json con todos tus viajes y tus puntos propios. Sirve de copia de seguridad o para pasarlos a otro navegador con «Importar copia».">Descargar copia</button><label class="pp-b" style="cursor:pointer" title="Añade a «Mis viajes» los viajes de un archivo descargado con «Descargar copia». No borra ni cambia los que ya tienes: si un nombre coincide, el importado entra como «Nombre (2)».">Importar copia<input type="file" id="pp-importar" accept=".json,application/json" hidden></label><button type="button" class="pp-b" id="pp-traer" title="Crea un viaje nuevo en «Mis viajes» a partir del último viaje calculado en el Planificador clásico: en cada país toma los puntos de interés junto a su recorrido. El viaje abierto no se toca.">Traer del Planificador clásico</button></div>
+    </div>
     <div class="pp-sec">
-      <h3>Tu viaje <span class="cnt" id="pp-nombre"></span></h3>
-      <div class="pp-sum"><div><b id="pp-km">0</b><span>km</span></div><div><b id="pp-dias">0</b><span>días</span></div><div><b id="pp-np">0</b><span>países</span></div></div>
+      <h3 title="Resumen del viaje abierto: se recalcula solo con cada cambio">Tu viaje <span class="cnt" id="pp-nombre"></span></h3>
+      <div class="pp-sum"><div title="Km totales por carretera, incluidos los de Europa hasta y desde el ferry"><b id="pp-km">0</b><span>km</span></div><div title="Días totales: conducción (km ÷ km/día) + días en cada punto + ferris, con el margen de Ajustes"><b id="pp-dias">0</b><span>días</span></div><div title="Países distintos que atraviesa la ruta (también los de solo paso)"><b id="pp-np">0</b><span>países</span></div></div>
       <div class="pp-eur"><b id="pp-total">—</b><span id="pp-total-sub"></span><a href="#pp-bud">Ver el desglose</a></div>
-      <div class="pp-tira" id="pp-tira" aria-hidden="true"></div>
+      <div class="pp-tira" id="pp-tira" aria-hidden="true" title="Reparto de los días entre países, en el orden del viaje. Pasa el ratón por cada color para ver el país."></div>
       <div id="pp-fechas" style="font-size:12.5px;color:var(--ink-soft)"></div>
       <div class="pp-paises" id="pp-paises"></div>
       <details class="pp-avdet" id="pp-avdet" hidden><summary id="pp-avsum">Avisos</summary><ul class="pp-avisos" id="pp-avisos"></ul></details>
     </div>
     <div class="pp-sec pp-ida">
-      <h3>Ida <span class="cnt" id="pp-cnt-ida"></span></h3>
-      <div class="pp-row"><label class="full">Llegada <select id="pp-fer-ida"></select></label></div>
+      <h3 title="Puntos de la bajada, en el orden en que se visitan. Arrastra con ⠿ para cambiar el orden o pasarlos a la vuelta.">Ida <span class="cnt" id="pp-cnt-ida"></span></h3>
+      <div class="pp-row"><label class="full" title="Ferry de ida desde Europa. «Automática» elige el recomendado para el país del primer punto; elige uno a mano para forzarlo.">Llegada <select id="pp-fer-ida"></select></label></div>
       <ol class="pp-lista" id="pp-lista-ida"></ol>
-      <div class="pp-row"><button type="button" class="pp-b" id="pp-ord-ida">Ordenar la ida por cercanía</button></div>
+      <div class="pp-row"><button type="button" class="pp-b" id="pp-ord-ida" title="Rehace el orden de toda la ida para que sume los menos km posibles. Cambia el orden que hayas puesto a mano.">Ordenar la ida por cercanía</button></div>
     </div>
     <div class="pp-sec pp-vuelta">
-      <h3>Vuelta <span class="cnt" id="pp-cnt-vuelta"></span></h3>
+      <h3 title="Puntos de la subida, en el orden en que se visitan. Arrastra con ⠿ para cambiar el orden o pasarlos a la ida.">Vuelta <span class="cnt" id="pp-cnt-vuelta"></span></h3>
       <ol class="pp-lista" id="pp-lista-vuelta"></ol>
-      <div class="pp-row"><label class="full">Salida <select id="pp-fer-vuelta"></select></label></div>
-      <div class="pp-row"><button type="button" class="pp-b" id="pp-ord-vuelta">Ordenar la vuelta por cercanía</button></div>
+      <div class="pp-row"><label class="full" title="Ferry de vuelta a Europa. «Automática» elige el recomendado para el país del último punto; elige uno a mano para forzarlo.">Salida <select id="pp-fer-vuelta"></select></label></div>
+      <div class="pp-row"><button type="button" class="pp-b" id="pp-ord-vuelta" title="Rehace el orden de toda la vuelta para que sume los menos km posibles. Cambia el orden que hayas puesto a mano.">Ordenar la vuelta por cercanía</button></div>
     </div>
     <div class="pp-sec">
       <h3>En la web</h3>
-      <label class="pp-chk"><input type="checkbox" id="pp-web"> Usar este viaje en el mapa general, el portal y las fichas</label>
+      <label class="pp-chk" title="Marcado: el mapa general, el portal y el bloque «Tu viaje» de las fichas (visados, CPD, perro) se adaptan al viaje abierto aquí. Desmarcado: usan el del Planificador clásico."><input type="checkbox" id="pp-web"> Usar este viaje en el mapa general, el portal y las fichas</label>
       <p class="pp-ayuda" id="pp-web-txt" style="margin-top:4px"></p>
-      <h3 style="margin-top:14px">Comparar con el Planificador clásico</h3>
+      <h3 style="margin-top:14px" title="Km, días y presupuesto del viaje abierto frente al último viaje calculado en el Planificador clásico">Comparar con el Planificador clásico</h3>
       <div id="pp-comp"></div>
     </div>
     <div class="pp-sec">
       <h3>Ajustes</h3>
-      <div class="pp-row"><label>Salida de {esc(cfg['origen'])} <input type="date" id="pp-salida"></label></div>
-      <div class="pp-row"><label title="Tramos en los que se va parando y visitando">Km/día en tramos de visita <input type="number" id="pp-kmdia" min="50" step="10" style="width:70px"></label><label title="Tramos para avanzar: el tramo que llega a un punto marcado «de paso», y la carretera por Europa hasta el ferry">Km/día en tramos de paso <input type="number" id="pp-kmdiat" min="50" step="10" style="width:70px"></label><label>Margen % <input type="number" id="pp-margen" min="0" step="1" style="width:56px"></label></div>
-      <div class="pp-row"><label><input type="checkbox" id="pp-verfr"> Ver puestos fronterizos</label><label><input type="checkbox" id="pp-vertodos"> Ver puntos de todos los países</label><label><input type="checkbox" id="pp-verzonas" checked> Ver zonas desaconsejadas y con guía obligatoria</label><label><input type="checkbox" id="pp-ver4x4" checked> Ver puntos 4x4</label><label><input type="checkbox" id="pp-verr4" checked> Ver rutas 4x4</label></div>
-      <div class="pp-row"><label class="full">Países a evitar en la ruta <select id="pp-evitar-add"></select></label></div>
+      <div class="pp-row"><label title="Día en que sales de casa. Todas las fechas por país y la de regreso se cuentan desde aquí.">Salida de {esc(cfg['origen'])} <input type="date" id="pp-salida"></label></div>
+      <div class="pp-row"><label title="Km que conduces al día en los tramos de visita (vas parando a ver cosas). Con esto se calculan los días de conducción. Cambia un tramo a «de paso» desde la lista.">Km/día en tramos de visita <input type="number" id="pp-kmdia" min="50" step="10" style="width:70px"></label><label title="Km que conduces al día en los tramos de paso (solo avanzar): el que llega a un punto marcado «tramo de paso» y la carretera por Europa hasta el ferry.">Km/día en tramos de paso <input type="number" id="pp-kmdiat" min="50" step="10" style="width:70px"></label><label title="Días de colchón que se suman al total para imprevistos (averías, esperas en frontera, descanso). 10 % = un día extra por cada diez.">Margen % <input type="number" id="pp-margen" min="0" step="1" style="width:56px"></label></div>
+      <div class="pp-row"><label title="Pinta en el mapa todos los pasos fronterizos comprobados, con el color de su estado (abierto, con condiciones, sin confirmar, cerrado)"><input type="checkbox" id="pp-verfr"> Ver puestos fronterizos</label><label title="Muestra los puntos de interés de todos los países, no solo de los que has tocado en el mapa"><input type="checkbox" id="pp-vertodos"> Ver puntos de todos los países</label><label title="Rojo: el FCDO desaconseja todo viaje. Naranja: solo viajes esenciales. Azul: hace falta guía, agencia o autorización."><input type="checkbox" id="pp-verzonas" checked> Ver zonas desaconsejadas y con guía obligatoria</label><label title="Puntos de interés que solo son accesibles en 4x4 (rombos)"><input type="checkbox" id="pp-ver4x4" checked> Ver puntos 4x4</label><label title="Pistas 4x4 conocidas. Toca una en el mapa para meterla entera en la ida o en la vuelta."><input type="checkbox" id="pp-verr4" checked> Ver rutas 4x4</label></div>
+      <div class="pp-row"><label class="full" title="La ruta entre puntos no pasará por los países que añadas aquí, salvo que no haya otro camino (y entonces avisa). No puedes evitar un país donde tienes puntos.">Países a evitar en la ruta <select id="pp-evitar-add"></select></label></div>
       <div class="pp-evitar" id="pp-evitar"></div>
     </div>
     <div class="pp-sec">
       <h3>Rutas GPX <span class="cnt" id="pp-gpx-n"></span></h3>
       <p class="pp-ayuda" style="margin:0 0 6px">Baja el GPX de Wikiloc (o de otra fuente) con tu cuenta e impórtalo: se dibuja en morado con sus km, los países y las zonas que cruza, y puedes meterlo en el viaje. Se queda solo en este navegador.</p>
-      <div class="pp-row"><label class="pp-b" style="cursor:pointer">Importar GPX<input type="file" id="pp-gpx-in" accept=".gpx,application/gpx+xml" multiple hidden></label></div>
+      <div class="pp-row"><label class="pp-b" style="cursor:pointer" title="Elige uno o varios archivos .gpx (por ejemplo, de Wikiloc). Se dibujan en morado y puedes meterlos en el viaje.">Importar GPX<input type="file" id="pp-gpx-in" accept=".gpx,application/gpx+xml" multiple hidden></label></div>
       <ul class="pp-gpx" id="pp-gpx"></ul>
-    </div>
-    <div class="pp-sec">
-      <h3>Mis viajes</h3>
-      <div class="pp-row"><select id="pp-viajes" style="flex:1"></select><button type="button" class="pp-b" id="pp-cargar">Cargar</button><button type="button" class="pp-b x" id="pp-borrar">Borrar</button></div>
-      <div class="pp-row" id="pp-gact" hidden></div>
-      <div class="pp-row"><input type="text" id="pp-vnombre" placeholder="Nombre del viaje" style="flex:1" autocomplete="off" data-1p-ignore data-lpignore="true"><button type="button" class="pp-b ida" id="pp-guardar">Guardar</button></div>
-      <p class="pp-ayuda" style="margin:2px 0 0">Todo se guarda solo en este navegador, aunque cierres la página. Ponle nombre una vez con «Guardar» y, a partir de ahí, cada cambio se guarda también en ese viaje de «Mis viajes». «Guardar como» hace una copia con otro nombre.</p>
-      <div class="pp-row"><button type="button" class="pp-b" id="pp-nuevo">Empezar de cero</button><button type="button" class="pp-b" id="pp-exportar">Descargar</button><button type="button" class="pp-b" id="pp-traer" title="Convierte el último viaje calculado en el Planificador clásico en un viaje por puntos">Traer el viaje del Planificador clásico</button><label class="pp-b" style="cursor:pointer">Importar<input type="file" id="pp-importar" accept=".json,application/json" hidden></label></div>
     </div>
   </aside>
 </div>
@@ -373,7 +378,7 @@ def render(FULL, navbar, VERSION):
   <div class="pp-cards" id="pp-bud-cards"></div>
   <div class="pp-bars" id="pp-bud-barras"></div>
   <div class="pp-tw"><table class="pp-bt"><thead id="pp-bud-res-h"></thead><tbody id="pp-bud-res"></tbody></table></div>
-  <div class="pp-acc"><button type="button" class="pp-b big ida" id="pp-xlsx">Descargar la hoja de cálculo (.xlsx, con fórmulas)</button><button type="button" class="pp-b big" id="pp-csv">Solo el resumen (CSV)</button><button type="button" class="pp-b big x" id="pp-reset">Volver a todos los valores iniciales</button></div>
+  <div class="pp-acc"><button type="button" class="pp-b big ida" id="pp-xlsx" title="Descarga una hoja de cálculo con el viaje y el presupuesto, con fórmulas: si cambias un dato en Excel, Numbers o Google Sheets, se recalcula todo">Descargar la hoja de cálculo (.xlsx, con fórmulas)</button><button type="button" class="pp-b big" id="pp-csv" title="Descarga solo la tabla resumen del presupuesto, en CSV (sin fórmulas)">Solo el resumen (CSV)</button><button type="button" class="pp-b big x" id="pp-reset" title="Deshace todos tus cambios en precios, vehículos y gastos (aquí y en el Planificador clásico). Los puntos del viaje no cambian.">Volver a todos los valores iniciales</button></div>
   <p class="pp-ayuda">La hoja lleva el viaje y los valores que tengas ahora: Resumen, Parámetros, Ruta (una fila por estancia en cada país), Visados y Tasas frontera. Las casillas amarillas son datos y el resto fórmulas: al cambiar un dato en Excel, Numbers o Google Sheets se recalcula todo.</p>
   {callout("warn", "Qué es dato y qué es estimación",
     "Combustible, visados, CPD, tasas de frontera y ferris salen de fuentes citadas. Los km son por carretera (OSRM, OpenStreetMap) entre los puntos del viaje; sin respuesta del servidor, línea recta × 1,25. "
