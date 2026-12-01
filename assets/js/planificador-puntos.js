@@ -79,7 +79,7 @@ const guardarYa = () => { clearTimeout(T_AUTO); try { localStorage.setItem(KEY, 
 function msg(t){ const m = $('pp-msg'); m.innerHTML = t; m.hidden = !t; clearTimeout(msg.t); if (t) msg.t = setTimeout(() => { m.hidden = true; }, 4500); }
 
 // ------------------------------------------------------------------ datos
-let PROPIOS = {}, PDET = {}, CREANDO = false;
+let PROPIOS = {}, PDET = {}, CREANDO = false, POP_LIBRE = null;
 let FRID = {};
 let PUNTOS = {}, PORPAIS = {}, FRPAR = {}, FRTODAS = [], GEO = null, POLIS = [], SINCTRL = new Set();
 const GRAFO = {};
@@ -1012,7 +1012,7 @@ function popPunto(p){
   const img = d && d.img ? `<img src="${esc(/^https?:/.test(d.img) ? d.img : raiz + d.img)}" alt="${esc(p.nombre)}" loading="lazy">` : (loc.length ? `<img src="${esc(loc[0].img)}" alt="${esc(p.nombre)}">` : '');
   const res = d && d.desc ? `<span class="a27-map-summary">${esc(d.desc)}</span>` : (!DET && !p.libre ? '<span class="pp-cargando">Cargando la ficha…</span>' : '');
   const en = S.ida.includes(p.id) ? ' · <b>en la ida</b>' : S.vuelta.includes(p.id) ? ' · <b>en la vuelta</b>' : '';
-  const lnk = (p.libre ? `<button type="button" class="a27-popup-expand" data-crear="${p.lat},${p.lon}" title="Convierte este sitio en un punto propio con nombre, fotos y datos">Crear un punto aquí</button>` : `<button type="button" class="a27-popup-expand" data-ficha="${esc(p.id)}" title="Abre toda la ficha del punto (fotos, enlaces, servicios) sin salir del planificador">Ver ficha ampliada</button>`) +
+  const lnk = (renombrable(p.id) ? `<button type="button" class="a27-popup-expand" data-renombrar="${esc(p.id)}" title="Ponle a este punto el nombre que quieras">Cambiar nombre</button>` : '') + (p.libre ? `<button type="button" class="a27-popup-expand" data-crear="${p.lat},${p.lon}" title="Convierte este sitio en un punto propio con nombre, fotos y datos">Crear un punto aquí</button>` : `<button type="button" class="a27-popup-expand" data-ficha="${esc(p.id)}" title="Abre toda la ficha del punto (fotos, enlaces, servicios) sin salir del planificador">Ver ficha ampliada</button>`) +
     (p.propio ? `<button type="button" class="a27-popup-expand" data-editar="${esc(p.id)}" title="Cambia los datos de tu punto o propónlo para publicarlo en la app">Editar o publicar</button>` : '') +
     (p.offroad ? `<button type="button" class="a27-popup-expand" data-foto4="${esc(p.pais)}|ox|${p.n}|${esc(p.nombre)}" data-raiz="${raiz}" title="Añade tus fotos a este sitio 4x4 (se guardan en este navegador)">Añadir fotos</button>` : '') +
     `<a href="https://www.google.com/maps?q=${p.lat},${p.lon}" target="_blank" rel="noopener" title="Abre estas coordenadas en Google Maps (pestaña nueva)">Google Maps</a>`;
@@ -1180,14 +1180,43 @@ function filas(m, lista, base){
     const lg = R && R.llega && R.llega[id], kmT = lg ? tiempoTramo(id, lg, i + base === 0 ? 'el puerto de llegada' : 'el punto anterior') : '';
     const perro = (p.perro === 'no' ? ' · <span style="color:#B43A3A">sin perro</span>' : '') + (p.rep ? ' · <b>otra vez</b>' : '');
     return `<li class="pp-it" data-id="${esc(id)}"><span class="pp-h" title="Arrastra para cambiar el orden o pasarlo a la otra mitad" aria-hidden="true">⠿</span><button type="button" class="pp-n" data-verpt="${esc(id)}" title="Centrar este punto en el mapa y marcarlo">${base + i + 1}</button>
-      <span class="pp-t">${p.libre ? `<strong title="${esc(p.nombre)}">${esc(p.nombre)}</strong>` : `<button type="button" class="pp-ver" data-ficha="${esc(id)}" title="Ver la ficha de ${esc(p.nombre)}">${esc(p.nombre)}</button>`}<small>${esc(nom(p.pais))}${f ? ' · ~' + f : ''}${perro}<button type="button" class="pp-modo${S.paso[id] ? ' paso' : ''}" data-modo="${esc(id)}" title="Tramo que llega a este punto: ${S.paso[id] ? 'de paso, a ' + (S.kmdia_t || 450) + ' km/día. Toca para que sea de visita' : 'de visita, a ' + (S.kmdia || 250) + ' km/día. Toca para que sea de paso'}">${S.paso[id] ? 'tramo de paso' : 'tramo de visita'}</button>${kmT}</small></span>
+      <span class="pp-t"><span class="pp-nm">${renombrable(id) ? `<button type="button" class="pp-ver pp-ren" data-renombrar="${esc(id)}" title="Toca para cambiar el nombre de este punto">${esc(p.nombre)}<span class="pp-lapiz" aria-hidden="true">✎</span></button>`
+        : p.libre ? `<strong title="${esc(p.nombre)}">${esc(p.nombre)}</strong>`
+        : `<button type="button" class="pp-ver" data-ficha="${esc(id)}" title="Ver la ficha de ${esc(p.nombre)}">${esc(p.nombre)}</button>${p.propio ? `<button type="button" class="pp-lapiz-b" data-editar="${esc(p.rep || id)}" title="Cambiar el nombre y los datos de tu punto">✎</button>` : ''}`}</span><small>${esc(nom(p.pais))}${f ? ' · ~' + f : ''}${perro}<button type="button" class="pp-modo${S.paso[id] ? ' paso' : ''}" data-modo="${esc(id)}" title="Tramo que llega a este punto: ${S.paso[id] ? 'de paso, a ' + (S.kmdia_t || 450) + ' km/día. Toca para que sea de visita' : 'de visita, a ' + (S.kmdia || 250) + ' km/día. Toca para que sea de paso'}">${S.paso[id] ? 'tramo de paso' : 'tramo de visita'}</button>${kmT}</small></span>
       <span class="pp-a"><input type="number" min="0" step="0.5" value="${d != null && d !== '' ? esc(d) : ''}" placeholder="${num(p.dias, 2).replace(/,?0+$/, '')}" data-dias="${esc(id)}" class="${d != null && d !== '' ? 'edited' : ''}" title="Días que te quedas en este punto. Vacío = los que propone su ficha (el número gris)" aria-label="Días en ${esc(p.nombre)}" autocomplete="off" data-1p-ignore data-lpignore="true">
       <button type="button" class="pp-b pp-recto${S.recto[id] ? ' on' : ''}" data-recto="${esc(id)}" aria-pressed="${S.recto[id] ? 'true' : 'false'}" title="${S.recto[id] ? 'Se llega por pista, en línea recta: toca para volver a buscar carretera' : 'Llegar a este punto por pista, en línea recta, sin buscar carretera (añade «pasar por aquí» para dibujar la pista)'}">〰</button><button type="button" class="pp-b" data-pp="${m === 'ida' ? 'vuelta' : 'ida'}" data-id="${esc(id)}" title="Pasar este punto a la ${m === 'ida' ? 'vuelta' : 'ida'}">${m === 'ida' ? '↓' : '↑'}</button><button type="button" class="pp-b x" data-pp="quitar" data-id="${esc(id)}" title="Quitar este punto del viaje">✕</button></span></li>`;
   }).join('');
 }
-let ARRASTRE = false;
+let ARRASTRE = false, EDITANDO = false;
+// Puntos que pone uno mismo («pasar por aquí», búsquedas, inicio y final de rutas 4x4): se pueden renombrar.
+// Las segundas visitas renombran el original; los puestos fronterizos llevan su nombre oficial.
+function renombrable(id){ let k = id, l = S.libres[k]; if (l && l.ref) { k = l.ref; l = S.libres[k]; }
+  return l && !l.fr && !l.ref && typeof l.nombre === 'string' ? k : null; }
+function aplicarNombre(k, v){
+  const l = S.libres[k]; if (!l) return false; v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!v) { msg('El nombre no puede quedar vacío.'); return false; }
+  const nuevo = v + ' · ' + nom(l.pais); if (nuevo === l.nombre) return false;
+  l.nombre = nuevo; save(); msg(`Punto renombrado: «${esc(v)}».`); return true;
+}
+function renombrarLibre(id){
+  const k = renombrable(id); if (!k) return;
+  const base = S.libres[k].nombre.split(' · ')[0];
+  const cel = document.querySelector(`.pp-it[data-id="${CSS.escape(id)}"] .pp-nm`);
+  if (!cel) {   // aún no está en el viaje (globo de «pasar por aquí»): se pide el nombre y se actualiza el globo
+    const v = prompt('Nombre del punto', base); if (v == null) return;
+    if (aplicarNombre(k, v) && POP_LIBRE && POP_LIBRE.id === id) POP_LIBRE.popup.setContent(popPunto(punto(id)));
+    if (S.ida.includes(id) || S.vuelta.includes(id)) calcular(); return; }
+  if (MAP) MAP.closePopup();
+  EDITANDO = true;
+  cel.innerHTML = `<input type="text" class="pp-ren-in" maxlength="60" value="${esc(base)}" aria-label="Nombre del punto" title="Escribe el nombre y pulsa Intro (Esc para cancelar)" autocomplete="off" data-1p-ignore data-lpignore="true">`;
+  const i = cel.querySelector('input'); i.focus(); i.select();
+  let hecho = false;
+  const fin = ok => { if (hecho) return; hecho = true; EDITANDO = false; if (ok) aplicarNombre(k, i.value); calcular(); };
+  i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); fin(true); } else if (e.key === 'Escape') { e.preventDefault(); fin(false); } });
+  i.addEventListener('blur', () => fin(true));
+}
 function pintar(){
-  if (!ARRASTRE) { $('pp-lista-ida').innerHTML = filas('ida', S.ida, 0);
+  if (!ARRASTRE && !EDITANDO) { $('pp-lista-ida').innerHTML = filas('ida', S.ida, 0);
     $('pp-lista-vuelta').innerHTML = filas('vuelta', S.vuelta, S.ida.length); }
   $('pp-cnt-ida').textContent = S.ida.length ? S.ida.length + ' puntos' : '';
   $('pp-cnt-vuelta').textContent = S.vuelta.length ? S.vuelta.length + ' puntos' : '';
@@ -1287,8 +1316,9 @@ function libre(latlng, nombre){
   const id = 'libre-' + Date.now().toString(36);
   S.libres[id] = {lat: Math.round(latlng.lat * 1e5) / 1e5, lon: Math.round(latlng.lng * 1e5) / 1e5, pais: s, nombre: nombre ? nombre + ' · ' + nom(s) : 'Paso por aquí · ' + nom(s)};
   const p = punto(id);
-  L.popup({maxWidth: Math.max(200, Math.min(320, MAP.getSize().x - 70)), minWidth: 200}).setLatLng(latlng).setContent(popPunto(p)).openOn(MAP);
-  MAP.once('popupclose', () => { if (S.libres[id] && !S.ida.includes(id) && !S.vuelta.includes(id)) delete S.libres[id]; });
+  const pop = L.popup({maxWidth: Math.max(200, Math.min(320, MAP.getSize().x - 70)), minWidth: 200}).setLatLng(latlng).setContent(popPunto(p)).openOn(MAP);
+  POP_LIBRE = {id, popup: pop};
+  MAP.once('popupclose', () => { POP_LIBRE = null; if (S.libres[id] && !S.ida.includes(id) && !S.vuelta.includes(id)) delete S.libres[id]; });
 }
 
 // ------------------------------------------------------------------ Mis viajes (aparte del Planificador clásico)
@@ -1466,6 +1496,7 @@ document.addEventListener('click', e => {
   if (b) { const dlg = b.closest('dialog'); if (dlg) dlg.close(); mover(b.dataset.id, b.dataset.pp); return; }
   const fi = e.target.closest('[data-ficha]'); if (fi) { abrirFicha(fi.dataset.ficha); return; }
   const cr = e.target.closest('[data-crear]'); if (cr) { const [la, lo] = cr.dataset.crear.split(',').map(Number); crearEn({lat: la, lng: lo}); return; }
+  const rn = e.target.closest('[data-renombrar]'); if (rn) { e.preventDefault(); renombrarLibre(rn.dataset.renombrar); return; }
   const ed = e.target.closest('[data-editar]'); if (ed) { editarPropio(ed.dataset.editar); return; }
   const fa = e.target.closest('[data-fradd]'); if (fa) { const [m, fid] = fa.dataset.fradd.split('|'), f = FRID[fid]; if (!f) return;
     const id = 'fr-' + fid + '-' + Date.now().toString(36); S.libres[id] = {fr: fid};
@@ -1595,7 +1626,9 @@ window.addEventListener('storage', e => { if (e.key === VKEY) { if (S.nombre && 
 function iniciarMapa(){
   if (typeof L === 'undefined' || !$('pp-mapa')) return;
   MAP = L.map('pp-mapa', {zoomSnap: 0.25, scrollWheelZoom: true}).fitBounds([[-35, -18], [37, 52]]);
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {maxZoom: 15, attribution: 'Teselas © Esri'}).addTo(MAP);
+  // Mapa base a elegir (topográfico, calles, OpenStreetMap o satélite), el mismo que en el resto de mapas de la web
+  if (typeof a27Bases === 'function' && typeof a27Leyenda === 'function') a27Leyenda(MAP, null, a27Bases(MAP));   // arriba a la derecha (posición por defecto del control)
+  else L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {maxZoom: 15, attribution: 'Teselas © Esri'}).addTo(MAP);
   PAISES = L.geoJSON(GEO, {style: () => ({weight: 1, color: '#8A949A', fillOpacity: .04, fillColor: '#fff'}),
     onEachFeature: (f, lay) => { const s = f.properties.slug; if (!PA[s]) return;
       lay.bindTooltip(nom(s) + (PA[s].cf ? ' · en conflicto' : ''), {sticky: true});

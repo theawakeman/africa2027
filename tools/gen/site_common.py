@@ -131,6 +131,7 @@ main { max-width:980px; margin:0 auto; padding:8px clamp(14px,4vw,32px) 60px; }
 .notice { text-align:center; font-style:italic; color:var(--ink-soft); font-size:14.5px; margin:18px auto 6px; max-width:680px; }
 
 section { margin-top:44px; scroll-margin-top:58px; }
+.leaflet-control-layers section { margin-top:0; }   /* la lista de capas de Leaflet es un <section>: sin el margen de las secciones */
 h2 { font-size:clamp(23px,4vw,29px); font-weight:800; color:var(--head); margin:0 0 6px; padding-bottom:8px; border-bottom:3px solid var(--sand); text-wrap:balance; }
 h3 { font-size:17px; font-weight:700; color:var(--teal); margin:26px 0 6px; }
 h4 { font-size:14.5px; font-weight:700; color:var(--head); margin:18px 0 4px; }

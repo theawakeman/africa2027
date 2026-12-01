@@ -101,6 +101,10 @@ CSS = """
 .pp-fin-fila{display:grid;grid-template-columns:24px minmax(0,1fr);gap:6px;align-items:center;padding:6px 4px;border-top:1px dashed var(--line);font-size:13.5px}
 .pp-fin-fila .pp-t strong{white-space:normal}.pp-fin-n{background:#5F6B72!important}
 .pp-fin-txt{font-size:12.5px;color:var(--ink-soft);padding:7px 9px;border-radius:7px;background:var(--surface2);border-left:3px solid var(--amber)}
+.pp-nm{display:flex;align-items:center;gap:2px;min-width:0}.pp-nm .pp-ver{min-width:0}
+.pp-lapiz{opacity:.5;font-size:12px;margin-left:5px;font-weight:400}.pp-ren:hover .pp-lapiz,.pp-ren:focus-visible .pp-lapiz{opacity:1}
+.pp-lapiz-b{border:0;background:none;cursor:pointer;color:var(--ink-soft);padding:0 3px;font-size:13px;flex:none}.pp-lapiz-b:hover{color:var(--teal)}
+.pp-ren-in{width:100%;min-width:0;font:inherit;font-size:13.5px;font-weight:600;padding:2px 5px;border:1px solid var(--teal);border-radius:5px;background:var(--surface);color:var(--ink)}
 .pp-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
 .pp-row label{font-size:12.5px;color:var(--ink-soft);display:flex;gap:6px;align-items:center}
 .pp-row select,.pp-row input{font:inherit;font-size:13px;padding:5px 7px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}

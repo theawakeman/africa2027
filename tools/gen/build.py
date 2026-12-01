@@ -308,39 +308,57 @@ function a27StylePopup(popup){
   }
   if (tip) tip.style.setProperty('background', value('--surface'), 'important');
 }
+// Mapas base: se elige en el control de capas y se recuerda en este navegador para todos los mapas.
+// «Calles» y «OpenStreetMap» muestran muchas más poblaciones que el topográfico.
+function a27Bases(map){
+  const esri = s => 'https://server.arcgisonline.com/ArcGIS/rest/services/' + s + '/MapServer/tile/{z}/{y}/{x}';
+  const aE = 'Teselas &copy; <a href="https://www.esri.com/">Esri</a> &middot; Esri, HERE, Garmin, USGS, NGA y colaboradores de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+  const bases = {
+    'Topográfico (relieve)': L.tileLayer(esri('World_Topo_Map'), {maxZoom: 17, attribution: aE}),
+    'Calles (más poblaciones)': L.tileLayer(esri('World_Street_Map'), {maxZoom: 17, attribution: aE}),
+    'OpenStreetMap (más pueblos y pistas)': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18,
+      attribution: '&copy; colaboradores de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}),
+    'Satélite con nombres': L.layerGroup([L.tileLayer(esri('World_Imagery'), {maxZoom: 17, attribution: 'Imágenes &copy; <a href="https://www.esri.com/">Esri</a>, Maxar, Earthstar Geographics'}),
+      L.tileLayer(esri('Reference/World_Boundaries_and_Places'), {maxZoom: 17})]),
+  };
+  let n = null; try { n = localStorage.getItem('a27-mapa-base'); } catch(e) {}
+  (bases[n] || bases['Topográfico (relieve)']).addTo(map);
+  map.on('baselayerchange', e => { try { localStorage.setItem('a27-mapa-base', e.name); } catch(err) {} });
+  return bases;
+}
 // Leyenda de capas plegada en un icono: se abre y se cierra con un clic en el icono,
 // y también se cierra al tocar el mapa. No se despliega sola al pasar el ratón.
-function a27Leyenda(map, groups){
-  const lc = L.control.layers(null, groups, {collapsed: true}).addTo(map);
+function a27Leyenda(map, groups, bases){
+  const lc = L.control.layers(bases || null, groups || null, {collapsed: true}).addTo(map);
   const cont = lc.getContainer();
   const btn = cont.querySelector('.leaflet-control-layers-toggle');
   L.DomEvent.off(cont, 'mouseenter mouseleave');   // nada de abrirse al pasar por encima
   if (btn) {
     L.DomEvent.off(btn, 'click');                  // el clic propio de Leaflet solo abre; aquí alterna
-    btn.setAttribute('title', 'Capas del mapa');
+    btn.setAttribute('title', bases ? 'Mapa base y capas' : 'Capas del mapa');
     btn.setAttribute('aria-label', 'Mostrar u ocultar las capas del mapa');
     L.DomEvent.on(btn, 'click', function(e){
       L.DomEvent.stop(e);
       if (cont.classList.contains('leaflet-control-layers-expanded')) lc.collapse(); else lc.expand();
     });
   }
-  const lista = cont.querySelector('.leaflet-control-layers-overlays');
+  const lista = cont.querySelector(bases ? '.leaflet-control-layers-base' : '.leaflet-control-layers-overlays');
   if (lista) {
     const cab = L.DomUtil.create('div', 'a27-leyenda-cab');
-    cab.innerHTML = '<span>Capas</span><button type="button" class="a27-leyenda-x" aria-label="Cerrar las capas">&times;</button>';
+    cab.innerHTML = '<span>' + (bases ? 'Mapa base' : 'Capas') + '</span><button type="button" class="a27-leyenda-x" aria-label="Cerrar las capas">&times;</button>';
     lista.parentNode.insertBefore(cab, lista);
     L.DomEvent.on(cab.querySelector('.a27-leyenda-x'), 'click', function(e){ L.DomEvent.stop(e); lc.collapse(); });
   }
+  const ov = cont.querySelector('.leaflet-control-layers-overlays');
+  if (bases && groups && ov) { const sub = L.DomUtil.create('div', 'a27-leyenda-sub'); sub.textContent = 'Capas';
+    sub.style.cssText = 'font:700 11px/1.4 Archivo,sans-serif;letter-spacing:.1em;text-transform:uppercase;opacity:.7;margin:6px 0 2px'; ov.parentNode.insertBefore(sub, ov); }
   return lc;
 }
 function a27Map(elId, cfg){
   const el = document.getElementById(elId);
   if (!el || typeof L === 'undefined') return null;
   const map = L.map(elId, {scrollWheelZoom: cfg.wheel !== false}).setView(cfg.center, cfg.zoom);
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
-    maxZoom: 17,
-    attribution: 'Teselas &copy; <a href="https://www.esri.com/">Esri</a> &middot; Esri, HERE, Garmin, USGS, NGA y colaboradores de <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-  }).addTo(map);
+  const bases = a27Bases(map);
   const groups = {};
   // Capas encendidas al cargar: todas, salvo que cfg.defaultOn diga cuáles.
   const on = cfg.defaultOn ? new Set(cfg.defaultOn) : null;
@@ -394,7 +412,7 @@ function a27Map(elId, cfg){
     mk.addTo(group(s.label));
   });
   Object.keys(groups).forEach(k => { if (groups[k] === null) delete groups[k]; });
-  if (Object.keys(groups).length > 1) a27Leyenda(map, groups);
+  a27Leyenda(map, Object.keys(groups).length > 1 ? groups : null, bases);
   const all = (cfg.points || []).map(p => [p.lat, p.lon]);
   (cfg.lines || []).forEach(li => li.pts.forEach(pt => all.push(pt)));
   if (cfg.fit !== false && all.length) map.fitBounds(L.latLngBounds(all), {padding: [34, 34]});
@@ -2249,7 +2267,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.hostname === 'router.project-osrm.org') return;   // rutas del Planificador: directo a la red
-  if (url.hostname === 'server.arcgisonline.com') {
+  if (url.hostname === 'server.arcgisonline.com' || url.hostname === 'tile.openstreetmap.org') {   // teselas de los mapas base
     e.respondWith(caches.open('a27-tiles-esri').then(c => c.match(req).then(m => m || fetch(req).then(res => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => new Response('', {status: 408})))));
     return;
   }
